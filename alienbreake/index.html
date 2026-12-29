@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>星際清除計畫：Alien Breaker</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Noto+Sans+TC:wght@400;600;700;900&display=swap');
+  :root{--bg:#080b18;--panel:#111a30;--cyan:#55f6e7;--pink:#ff5e9c;--yellow:#ffe66d;--muted:#91a5c9}
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(ellipse at 50% 0%,#172448 0%,#090d1b 55%,#050711 100%);color:#eef6ff;font-family:'Noto Sans TC',sans-serif;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:18px}
+  .shell{width:min(1100px,100%)}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px;flex-wrap:wrap}
+  .brand{font-family:'Press Start 2P',monospace;font-size:clamp(12px,2vw,19px);line-height:1.65;color:var(--cyan);text-shadow:3px 3px #174b68}
+  .sub{color:#9db1d6;font-size:12px;letter-spacing:2px;margin-top:5px}
+  .hud{display:flex;gap:8px;flex-wrap:wrap}
+  .stat{background:#101a31;border:1px solid #2a3c61;padding:9px 12px;min-width:82px;box-shadow:inset 0 0 14px #1a2a4b;border-radius:5px}
+  .stat.score-stat{min-width:190px;padding:12px 16px;border-color:#3d668c;box-shadow:inset 0 0 18px #1a3658,0 0 12px #55f6e71a}
+  .stat.score-stat small{font-size:11px;letter-spacing:1.4px}
+  .stat.score-stat b{font-size:17px;letter-spacing:1px;color:var(--yellow);margin-top:8px}
+  .stat small{display:block;color:#8ca4cb;font-size:10px;letter-spacing:1px}
+  .stat b{font-family:'Press Start 2P',monospace;font-size:13px;color:#fff;display:block;margin-top:6px}
+  .gameframe{position:relative;border:2px solid #36517d;background:#070b17;box-shadow:0 0 0 4px #111a30,0 18px 60px #0009;overflow:hidden;border-radius:5px}
+  canvas{display:block;width:100%;height:auto;image-rendering:pixelated;cursor:none}
+  .scan{pointer-events:none;position:absolute;inset:0;background:repeating-linear-gradient(0deg,#ffffff06 0px,#ffffff06 1px,transparent 1px,transparent 4px);mix-blend-mode:screen}
+  .overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#050916d9;padding:20px}
+  .dialog{width:min(570px,100%);background:linear-gradient(180deg,#172543,#0d1529);border:2px solid #4b6c9c;box-shadow:0 0 0 5px #0a1020,0 0 35px #55f6e733;padding:26px;text-align:center}
+  .dialog h1{font-family:'Press Start 2P',monospace;font-size:clamp(16px,3vw,25px);line-height:1.7;color:var(--yellow);margin:0 0 14px;text-shadow:3px 3px #9c426b}
+  .dialog p{color:#c2d0eb;line-height:1.8;font-size:14px}
+  .pixelbtn{border:0;background:var(--cyan);color:#07131e;font-weight:900;padding:13px 22px;font-family:'Noto Sans TC',sans-serif;font-size:15px;cursor:pointer;box-shadow:4px 4px 0 #267e8c;margin:8px 5px;transition:transform .1s}
+  .pixelbtn:hover{transform:translate(-1px,-1px);filter:brightness(1.08)}
+  .pixelbtn.secondary{background:#263a5e;color:#eaf4ff;box-shadow:4px 4px 0 #111b32}
+  .hint{font-size:11px!important;color:#8da5cb!important}
+  .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:16px;align-items:stretch}
+  .upgrade{background:#101d36;border:1px solid #45638d;color:#eaf4ff;padding:14px 10px;cursor:pointer;text-align:left;min-height:150px;height:100%;width:100%;display:flex;flex-direction:column;align-items:flex-start}
+  .upgrade:hover{border-color:var(--cyan);background:#17294a;transform:translateY(-2px)}
+  .upgrade .ico{font-size:26px;display:block;margin-bottom:9px}
+  .upgrade strong{display:block;color:var(--yellow);font-size:14px;margin-bottom:7px}
+  .upgrade span{font-size:12px;line-height:1.6;color:#b5c7e4}
+  .upgrade-slot{display:flex;flex-direction:column;gap:7px;min-width:0;height:100%;align-items:stretch}
+  .upgrade .ico,.upgrade strong{flex:0 0 auto}
+  .upgrade>span:last-child{display:block;flex:1 1 auto}
+  .reroll-btn{align-self:center;min-width:112px;border:1px solid #58769f;background:#1a2b49;color:#dcecff;padding:6px 9px;font:600 11px 'Noto Sans TC',sans-serif;cursor:pointer;border-radius:3px}
+  .reroll-btn:hover:not(:disabled){border-color:var(--cyan);color:var(--cyan)}
+  .reroll-btn:disabled{opacity:.42;cursor:not-allowed}
+  .hidden{display:none!important}
+  .mode-select{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:12px 0 6px}
+  .mode{font-size:12px;padding:10px 14px}
+  .mode.active{outline:2px solid var(--cyan);box-shadow:0 0 14px #55f6e755}
+  .mode-note{font-size:11px!important;color:#9fb4d7!important;margin:6px 0 12px!important}
+  .relic-tag{display:inline-block;border:1px solid #8b72c9;background:#211a3c;color:#e6d9ff;padding:3px 7px;margin:2px;font-size:11px}
+  .audio-controls{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:12px;padding:12px 14px;background:#101a31;border:1px solid #2a3c61;border-radius:5px}
+  .audio-control{display:grid;grid-template-columns:112px minmax(90px,1fr) 42px;align-items:center;column-gap:10px;min-width:280px;flex:1;color:#b8c9e6;font-size:12px;line-height:1.4}
+  .audio-name{display:block;white-space:nowrap;text-align:left;letter-spacing:.2px}
+  .audio-control input{display:block;width:100%;min-width:0;margin:0;accent-color:var(--cyan);cursor:pointer}
+  .audio-control output{display:block;min-width:42px;text-align:right;color:var(--yellow);font-family:monospace;font-variant-numeric:tabular-nums}
+  .special-controls{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:10px;padding:12px 14px;background:#101a31;border:1px solid #2a3c61;border-radius:5px}
+  .special-meter{flex:1;min-width:220px}.special-label{display:flex;justify-content:space-between;color:#c5d8f4;font-size:12px;margin-bottom:7px}.special-label span{color:var(--yellow);font-family:monospace}
+  .energy-track{height:12px;background:#080f20;border:1px solid #385477;border-radius:3px;overflow:hidden}.energy-track div{height:100%;width:0;background:linear-gradient(90deg,#2876c9,#55f6e7,#ffe66d);box-shadow:0 0 12px #55f6e7;transition:width .12s}
+  #specialBtn{margin:0;padding:10px 15px;font-size:12px;touch-action:none;user-select:none}#specialBtn:disabled{filter:grayscale(1);opacity:.5;cursor:not-allowed}
+  .special-hint{color:#91a5c9;font-size:11px;flex-basis:100%}
+  .bottom{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:#8298bd;font-size:11px;margin-top:12px}
+  .bottom b{color:#c7d8f4}
+  @media(max-width:650px){body{padding:8px}.stat{min-width:65px;padding:7px}.stat b{font-size:10px}.stat.score-stat{min-width:145px;padding:9px 11px}.stat.score-stat b{font-size:13px}.cards{grid-template-columns:1fr}.upgrade{min-height:0}.dialog{padding:18px}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header>
+    <div><div class="brand">ALIEN BREAKER</div><div class="sub">星際清除計畫 // ROGUELIKE ARCADE</div></div>
+    <div class="hud">
+      <div class="stat score-stat"><small>RUN SCORE</small><b id="score">000000</b></div>
+      <div class="stat"><small>SECTOR</small><b id="sector">01</b></div>
+      <div class="stat"><small>HULL</small><b id="hp">♥♥♥</b></div>
+      <div class="stat"><small>COMBO</small><b id="combo">x1</b></div>
+    </div>
+    <button class="pixelbtn secondary" id="soundBtn" style="margin:0;padding:9px 12px;font-size:12px">🔊 音效 ON</button>
+  </header>
+  <div class="gameframe">
+    <canvas id="game" width="960" height="640" aria-label="Alien Breaker game"></canvas>
+    <div class="scan"></div>
+    <div class="overlay" id="start">
+      <div class="dialog">
+        <h1>ALIEN<br>BREAKER</h1>
+        <p>它們不是磚塊。<br>它們是入侵者。把能量球打回去，<br>清除整個星區，辨識不同外星人，並在每 5 個星區迎戰頭目。突破後還能強化你的戰機。</p>
+        <p class="hint">← → / A D 移動擋板　・　滑鼠也可控制<br>空白鍵發射 / 開始　・　P 暫停</p>
+        <div class="mode-select">
+          <button class="pixelbtn mode active" id="easyMode">簡單模式</button>
+          <button class="pixelbtn mode secondary" id="hardMode">困難模式</button>
+        </div>
+        <p class="mode-note" id="modeNote">簡單模式：敵人較弱；BOSS 戰失敗可直接重新挑戰。</p>
+        <button class="pixelbtn" id="startBtn">開始清除任務</button>
+      </div>
+    </div>
+    <div class="overlay hidden" id="upgrade">
+      <div class="dialog">
+        <h1 style="font-size:20px">SECTOR CLEAR!</h1>
+        <p>星區已淨空。選擇一項改造，準備迎接下一波。</p>
+        <div class="cards" id="upgradeCards"></div>
+      </div>
+    </div>
+    <div class="overlay hidden" id="pause">
+      <div class="dialog"><h1>PAUSED</h1><p>戰機暫停中。準備好就繼續清除任務。</p><button class="pixelbtn" id="resumeBtn">繼續遊戲</button></div>
+    </div>
+    <div class="overlay hidden" id="over">
+      <div class="dialog"><h1>RUN OVER</h1><p id="finalText">你的戰機已失去所有裝甲。</p><div class="mode-select"><button class="pixelbtn hidden" id="retryBossBtn">重新挑戰 BOSS</button><button class="pixelbtn secondary" id="retryBtn">重新開始</button></div></div>
+    </div>
+  </div>
+  <div class="special-controls" aria-label="能量大招">
+    <div class="special-meter"><div class="special-label"><b>⚡ 能量大招</b><span id="energyText">0 / 100</span></div><div class="energy-track"><div id="energyFill"></div></div></div>
+    <button class="pixelbtn" id="specialBtn" type="button" disabled>按住蓄力（X）</button>
+    <span class="special-hint">能量滿格後，固定蓄力 1.5 秒，自動發射平台寬度的貫穿射線</span>
+  </div>
+  <div class="audio-controls" aria-label="音量設定">
+    <label class="audio-control"><span class="audio-name">♫ 背景音樂</span>
+      <input id="musicVolume" type="range" min="0" max="100" value="85">
+      <output id="musicVolumeValue">85%</output>
+    </label>
+    <label class="audio-control"><span class="audio-name">♪ 遊戲音效</span>
+      <input id="sfxVolume" type="range" min="0" max="100" value="80">
+      <output id="sfxVolumeValue">80%</output>
+    </label>
+  </div>
+  <div class="bottom"><span><b>遺物：</b><span id="relicHud">尚未取得遺物</span></span><span><b>操作：</b>方向鍵 / A D / 滑鼠移動　空白鍵發射　X 蓄力大招　P 暫停</span><span>每 5 個星區迎戰頭目；通關可選強化或 Roguelike 遺物</span></div>
+</div>
+<script>
+(() => {
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const W=960,H=640;
+const $=id=>document.getElementById(id);
+let state='menu',keys={},mouseX=W/2,mouseActive=false,last=0,score=0,sector=1,hp=3,combo=1,comboTimer=0;
+let difficulty='easy',relics=[],bossCheckpoint=null,maxHp=5;
+let paddle,ball,aliens=[],particles=[],shots=[],drops=[],stars=[],upgrades=[];
+let upgradePoolCurrent=[],upgradePicks=[],upgradeRerolled=[];
+let effects={wide:0,slow:0,laser:0,extra:0};
+let laserCooldown=0,bossFireCooldown=0;
+let energy=0,specialCharging=false,specialChargeMs=0,specialBeam=null,bossBlast=null,buffWideTimer=0,buffSpeedTimer=0,buffShield=0;
+const upgradePool=[
+ {id:'wide',icon:'↔️',name:'擴張磁力板',desc:'擋板寬度增加 25%。',apply:()=>{paddle.w=Math.min(230,paddle.w+34)}},
+ {id:'slow',icon:'🐌',name:'時空黏滯場',desc:'能量球速度降低 15%，更容易掌控。',apply:()=>{ball.speed*=.88;ball.vx*=.88;ball.vy*=.88}},
+ {id:'laser',icon:'⚡',name:'脈衝雷射',desc:'能量球發射後才啟動；雷射有冷卻時間，最多強化 3 階。',apply:()=>{effects.laser=Math.min(3,effects.laser+1)}},
+ {id:'heart',icon:'💚',name:'奈米修復包',desc:'修復 1 格戰機裝甲（最多目前上限）。',apply:()=>{hp=Math.min(maxHp,hp+1)}},
+ {id:'multi',icon:'✴️',name:'分裂核心',desc:'永久增加 1 顆起始能量球，可疊加至額外 4 顆（最多 5 顆起始球）。',apply:()=>{effects.extra=Math.min(4,(effects.extra||0)+1)}} ,
+ {id:'power',icon:'🔥',name:'超載電容',desc:'能量球傷害提升，連擊得分更高。',apply:()=>{ball.damage=(ball.damage||1)+1;combo=Math.min(9,combo+1)}},
+ {id:'life',icon:'🛡️',name:'相位護盾',desc:'擋板接球判定範圍增加，並補充 1 格裝甲。',apply:()=>{paddle.w=Math.min(240,paddle.w+16);hp=Math.min(maxHp,hp+1)}}
+];
+const relicPool=[
+ {id:'vital_core',icon:'💠',name:'生命核心',desc:'最大裝甲上限 +1，取得時修復 1 格。',apply:()=>{maxHp++;hp=Math.min(maxHp,hp+1)}},
+ {id:'score_chip',icon:'🪙',name:'掠奪晶片',desc:'擊敗外星人與 BOSS 的得分提高 25%。',apply:()=>{}},
+ {id:'magnet_coil',icon:'🧲',name:'磁力線圈',desc:'擋板永久加寬 16。',apply:()=>{paddle.w=Math.min(250,paddle.w+16)}},
+ {id:'heavy_core',icon:'🔶',name:'重力核心',desc:'能量球傷害 +1，但球速略微降低。',apply:()=>{ball.damage=(ball.damage||1)+1;ball.speed=Math.max(4.5,ball.speed-.2)}},
+ {id:'lucky_drone',icon:'🍀',name:'幸運無人機',desc:'敵人更容易掉落修復包。',apply:()=>{}},
+ {id:'laser_cell',icon:'⚡',name:'雷射電容',desc:'脈衝雷射冷卻時間縮短 15%。',requires:()=>effects.laser>0,apply:()=>{}},
+ {id:'repair_nanites',icon:'🧬',name:'修復奈米群',desc:'每次擊敗 BOSS 額外修復 2 格裝甲。',apply:()=>{}},
+ {id:'combo_echo',icon:'🔮',name:'連擊迴響',desc:'連擊上限 +2，最高可達 11 倍。',apply:()=>{}}
+];
+function relicCount(id){return relics.filter(r=>r===id).length}
+function relicHas(id){return relicCount(id)>0}
+function relicScore(base){return Math.round(base*(1+.25*relicCount('score_chip')))}
+function refreshRelicHud(){
+ const el=$('relicHud');if(el)el.innerHTML=relics.length?relics.map(id=>{const r=relicPool.find(x=>x.id===id);return `<span class="relic-tag" title="${r.desc}">${r.icon} ${r.name}</span>`}).join(''):'尚未取得遺物';
+}
+
+let audioCtx=null, masterGain=null, musicGain=null, sfxGain=null, musicTimer=null, musicStep=0, musicMode='normal', soundOn=true, musicVolume=.85, sfxVolume=.80;
+function isBossMusicActive(){return state==='playing'&&aliens.some(a=>a.type==='boss')}
+function setMusicMode(mode,force=false){
+ if(!soundOn||!audioCtx)return;
+ if(musicMode===mode&&musicTimer&&!force)return;
+ if(musicTimer){clearInterval(musicTimer);musicTimer=null;}
+ musicMode=mode;musicStep=0;
+ // 切換時先清除舊排程，再啟動唯一一條曲目計時器，避免一般曲目殘留或重疊。
+ musicTimer=setInterval(playMusicStep,mode==='boss'?180:135);
+}
+function syncMusicMode(force=false){
+ if(!soundOn||!audioCtx)return;
+ setMusicMode(isBossMusicActive()?'boss':'normal',force);
+}
+function startAudio(){
+ if(!soundOn)return;
+ const AC=window.AudioContext||window.webkitAudioContext;
+ if(!AC)return;
+ if(!audioCtx){audioCtx=new AC();masterGain=audioCtx.createGain();masterGain.gain.value=.85;musicGain=audioCtx.createGain();sfxGain=audioCtx.createGain();musicGain.gain.value=musicVolume;sfxGain.gain.value=sfxVolume;musicGain.connect(masterGain);sfxGain.connect(masterGain);masterGain.connect(audioCtx.destination)}
+ if(audioCtx.state==='suspended')audioCtx.resume();
+ if(!musicTimer){musicMode=isBossMusicActive()?'boss':'normal';musicStep=0;musicTimer=setInterval(playMusicStep,musicMode==='boss'?180:135)}
+ else syncMusicMode();
+}
+function stopAudio(){if(musicTimer){clearInterval(musicTimer);musicTimer=null}}
+function setVolume(which,value){
+ const v=Math.max(0,Math.min(1,value));if(which==='music')musicVolume=v;else sfxVolume=v;
+ if(audioCtx){const node=which==='music'?musicGain:sfxGain;if(node)node.gain.setTargetAtTime(v,audioCtx.currentTime,.025)}
+ const slider=$(which==='music'?'musicVolume':'sfxVolume'),out=$(which==='music'?'musicVolumeValue':'sfxVolumeValue');
+ if(slider)slider.value=Math.round(v*100);if(out)out.textContent=Math.round(v*100)+'%';
+}
+function tone(freq,duration=.09,wave='square',volume=.08,slide=0,bus='sfx'){
+ if(!soundOn)return;startAudio();if(!audioCtx)return;
+ const now=audioCtx.currentTime,o=audioCtx.createOscillator(),g=audioCtx.createGain();
+ o.type=wave;o.frequency.setValueAtTime(freq,now);
+ if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(30,freq+slide),now+duration);
+ g.gain.setValueAtTime(volume,now);g.gain.exponentialRampToValueAtTime(.001,now+duration);
+ o.connect(g);g.connect(bus==='music'?musicGain:sfxGain);o.start(now);o.stop(now+duration+.015);
+}
+function noisePop(duration=.11,volume=.05,bus='sfx'){
+ if(!soundOn)return;startAudio();if(!audioCtx)return;
+ const n=Math.max(1,Math.floor(audioCtx.sampleRate*duration)),buf=audioCtx.createBuffer(1,n,audioCtx.sampleRate),d=buf.getChannelData(0);
+ for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n);
+ const src=audioCtx.createBufferSource(),g=audioCtx.createGain();src.buffer=buf;g.gain.value=volume;src.connect(g);g.connect(bus==='music'?musicGain:sfxGain);src.start();
+}
+const musicNotes=[659,0,784,988,0,784,659,523,587,0,659,784,0,659,523,494,523,0,659,784,988,0,784,659,587,0,523,587,659,0,494,523];
+// BOSS 主題改為較慢、較寬鬆的 32 步旋律；留白讓音符自然延伸，避免短句與鼓點過度重複。
+const bossLead=[392,0,494,0,587,0,494,0,440,0,523,0,659,0,523,0,349,0,440,0,523,0,440,0,392,0,494,0,587,0,494,0];
+const bossBass=[73.4,0,87.3,0,65.4,0,82.4,0];
+function playMusicStep(){
+ if(!soundOn||state==='paused'||state==='menu'||state==='over')return;
+ const wantedMode=isBossMusicActive()?'boss':'normal';
+ if(wantedMode!==musicMode){setMusicMode(wantedMode);return}
+ if(musicMode==='boss'){
+  const step=musicStep%32,lead=bossLead[step],bass=bossBass[Math.floor(step/4)%8];
+  // 柔和三角波取代尖銳方波；旋律隔拍出現，並以較長音符和休止符拉開空間。
+  if(lead)tone(lead,.30,'triangle',.052,0,'music');
+  if(bass)tone(bass,.52,'sine',.085,0,'music');
+  // 只在樂句起點提供很輕的低頻脈衝，不再連續加入軍鼓與 hi-hat。
+  if(step%8===0)tone(54,.22,'sine',.075,-18,'music');
+  if(step===15||step===31)tone(196,.18,'triangle',.022,-35,'music');
+ }else{
+  const n=musicNotes[musicStep%musicNotes.length];
+  if(n)tone(n,.105,'square',.045,0,'music');
+  if(musicStep%4===0)tone([110,146.83,98,130.81][Math.floor(musicStep/4)%4],.18,'triangle',.065,0,'music');
+  if(musicStep%8===0)noisePop(.035,.025,'music');
+ }
+ musicStep++;
+}
+function sfx(kind){
+ if(!soundOn)return;
+ // 專用音效：使用分層合成，讓每個遊戲事件有明確辨識度。
+ if(kind==='bounce'){
+  // 擋板反彈：清脆的短促「boing」，帶有快速上滑音高。
+  tone(310,.085,'triangle',.15,390);
+  tone(620,.055,'square',.055,210);
+ }
+ if(kind==='hit'){
+  // 能量球命中：低頻衝擊 + 高頻電漿火花，不再像普通方波提示音。
+  tone(145,.12,'sawtooth',.16,-65);
+  tone(760,.075,'triangle',.095,-430);
+  noisePop(.075,.075);
+ }
+ if(kind==='explode'){
+  // 外星人死亡：較長的爆裂噪聲，接著是下墜的能量消散音。
+  noisePop(.24,.17);
+  tone(190,.22,'sawtooth',.12,-145);
+  setTimeout(()=>tone(95,.19,'triangle',.10,-45),65);
+ }
+ if(kind==='laser'){tone(880,.08,'sawtooth',.07,-520)}
+ if(kind==='special'){
+  // 大招：先蓄積高頻能量，再以低頻重擊和寬頻爆發收尾。
+  tone(190,.42,'sawtooth',.19,1180);
+  tone(420,.34,'triangle',.14,980);
+  tone(78,.48,'sine',.23,-38);
+  noisePop(.32,.22);
+  setTimeout(()=>{tone(110,.28,'sawtooth',.14,-65);tone(560,.16,'triangle',.09,-360)},105);
+ }
+ if(kind==='blast'){tone(115,.22,'sawtooth',.15,-70);noisePop(.2,.16);tone(520,.13,'triangle',.08,-310)}
+ if(kind==='pickup'){tone(660,.08,'triangle',.09,220);setTimeout(()=>tone(990,.1,'triangle',.08,180),65)}
+ if(kind==='damage'){tone(180,.25,'sawtooth',.12,-120)}
+ if(kind==='upgrade'){[523,659,784].forEach((f,i)=>setTimeout(()=>tone(f,.14,'square',.08),i*90))}
+ if(kind==='launch'){tone(330,.1,'triangle',.08,400)}
+}
+
+function reset(){
+ score=0;sector=1;hp=3;maxHp=5;combo=1;comboTimer=0;effects={wide:0,slow:0,laser:0,extra:0};laserCooldown=0;relics=[];bossCheckpoint=null;energy=0;specialCharging=false;specialChargeMs=0;specialBeam=null;bossBlast=null;buffWideTimer=0;buffSpeedTimer=0;buffShield=0;refreshRelicHud();updateEnergyHud();
+ paddle={x:W/2,y:H-48,w:116,h:14,speed:8};
+ ball={x:W/2,y:H-70,vx:3.3,vy:-4.9,r:7,speed:5.9,stuck:true,damage:1};
+ aliens=[];particles=[];shots=[];drops=[];stars=[];
+ for(let i=0;i<90;i++)stars.push({x:Math.random()*W,y:Math.random()*H,s:Math.random()*2+.5,a:Math.random()*.55+.15});
+ makeWave();updateHud();state='playing';hideAll();
+}
+function makeWave(){
+ aliens=[];bossFireCooldown=900;
+ // 每 5 個星區出現一次頭目戰
+ if(sector%5===0){
+  // BOSS 星區一建立便立即補滿玩家生命，並同步刷新 HUD，避免只改變內部數值卻未更新畫面。
+  hp=maxHp;
+  updateHud();
+  const bossHpMax=Math.round((42+Math.floor(sector/5)*12)*(difficulty==='hard'?1.35:.82));
+  aliens.push({type:'boss',bossVariant:((Math.floor(sector/5)-1)%3),x:W/2-88,y:94,w:176,h:72,hp:bossHpMax,max:bossHpMax,phase:0,attackState:'idle',attackTimer:1150,targetX:W/2,laserHit:false,attackCount:0,attackPattern:'laser',dropTimer:6500,alive:true});
+  return;
+ }
+ const rows=Math.min(5,3+Math.floor((sector-1)/2)),cols=10;
+ for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+  let type='scout';
+  if(sector>=2 && (r===0 || (r+c)%7===0)) type='tank';
+  if(sector>=3 && (r+c*2)%9===0) type='swift';
+  if(sector>=4 && (r*3+c)%11===0) type='shield';
+  const stats={
+   scout:{w:34,h:28,hp:1},
+   tank:{w:38,h:30,hp:Math.max(2,3+Math.floor(sector/4)+(difficulty==='hard'?2:-1))},
+   swift:{w:30,h:24,hp:1},
+   shield:{w:36,h:30,hp:Math.max(1,2+Math.floor(sector/5)+(difficulty==='hard'?1:0))}
+  }[type];
+  aliens.push({x:108+c*82,y:88+r*57,...stats,max:stats.hp,type,phase:Math.random()*6.28,drift:type==='swift'?(Math.random()<.5?-1:1)*(1.1+sector*.08):0,alive:true});
+ }
+}
+function hideAll(){['start','upgrade','pause','over'].forEach(id=>$(id).classList.add('hidden'))}
+function updateHud(){
+ $('score').textContent=String(score).padStart(6,'0');$('sector').textContent=String(sector).padStart(2,'0');
+ $('hp').textContent='♥'.repeat(hp)+'♡'.repeat(Math.max(0,maxHp-hp));$('combo').textContent='x'+combo;
+}
+function updateEnergyHud(){
+ $('energyText').textContent=`${Math.floor(energy)} / 100`;$('energyFill').style.width=`${Math.min(100,energy)}%`;
+ $('specialBtn').disabled=energy<100||state!=='playing'||!ball||ball.stuck||allBalls().every(b=>b.stuck);$('specialBtn').textContent=specialCharging?`蓄力中 ${Math.min(1.5,specialChargeMs/1000).toFixed(1)} / 1.5s`:'按住蓄力（X）';
+}
+function addEnergy(amount){energy=Math.min(100,energy+amount);updateEnergyHud()}
+function beginSpecialCharge(){if(state!=='playing'||!ball||ball.stuck||allBalls().every(b=>b.stuck)||energy<100||specialCharging||specialBeam)return;specialCharging=true;specialChargeMs=0;updateEnergyHud()}
+function releaseSpecialCharge(){if(!specialCharging)return;specialCharging=false;if(state==='playing'&&ball&&!ball.stuck&&specialChargeMs>=1500&&energy>=100){energy=0;specialBeam={x:paddle.x,width:paddle.w,life:520,hitIds:[]};sfx('special');burst(paddle.x,paddle.y,'#55f6e7',22)}specialChargeMs=0;updateEnergyHud()}
+function fireSpecialBeam(){if(!specialCharging)return;specialChargeMs=1500;releaseSpecialCharge()}
+function dropBuff(x,y){
+ const types=['wide','speed','multi','energy','shield','repair'];
+ const type=types[Math.floor(Math.random()*types.length)];
+ drops.push({x,y,vy:2.15,type});
+}
+function dropBossBuff(x,y){
+ // BOSS 專屬權重：修復包與護盾各 30%，其餘四種各 10%。
+ const roll=Math.random();
+ const type=roll<.30?'repair':roll<.60?'shield':roll<.70?'wide':roll<.80?'speed':roll<.90?'multi':'energy';
+ drops.push({x,y,vy:2.15,type});
+}
+function collectBuff(d){
+ if(d.type==='wide'){if(buffWideTimer<=0)paddle.w=Math.min(260,paddle.w+42);buffWideTimer=9000}
+ else if(d.type==='speed'){if(buffSpeedTimer<=0)for(const b of allBalls()){b.speed*=1.22;b.vx*=1.22;b.vy*=1.22;b.buffSpeedApplied=true};buffSpeedTimer=8500}
+ else if(d.type==='multi')spawnExtra();
+ else if(d.type==='energy')addEnergy(25);
+ else if(d.type==='shield')buffShield=Math.min(2,buffShield+1);
+ else if(d.type==='repair')hp=Math.min(maxHp,hp+1);
+ sfx('pickup');burst(d.x,d.y,'#ffe66d',12);updateHud();updateEnergyHud();
+}
+function launch(){
+ const waiting=allBalls().filter(b=>b.stuck);if(!waiting.length)return;
+ startAudio();sfx('launch');
+ waiting.forEach((b,i)=>{const offset=b.paddleOffset||0;b.stuck=false;const spread=offset===0?(Math.random()-.5)*3.4:(offset<0?-.95:.95);b.vx=spread;b.vy=-Math.sqrt(Math.max(12,b.speed*b.speed-b.vx*b.vx));});
+ updateEnergyHud();
+}
+function spawnExtra(){
+ // 額外球使用獨立球體資料；停在平台時由 allBalls() 同步跟隨，發射時一併起飛。
+ const stuck=!!ball.stuck;
+ const existing=shots.filter(s=>s.kind==='orb').length;
+ const offset=(existing%2===0?-1:1)*(15+Math.floor(existing/2)*13);
+ let vx=0,vy=0;
+ if(!stuck){
+  const direction=ball.vx===0?(existing%2===0?-1:1):-Math.sign(ball.vx);
+  vx=ball.vx*.72+direction*1.15;
+  vy=ball.vy;
+  const speed=Math.hypot(vx,vy)||ball.speed;
+  vx=vx/speed*ball.speed;vy=vy/speed*ball.speed;
+ }
+ const b={...ball,x:stuck?paddle.x+offset:ball.x+offset*.35,y:stuck?paddle.y-18:ball.y,vx,vy,speed:ball.speed,r:ball.r,stuck,paddleOffset:offset,damage:ball.damage||1};
+ shots.push({kind:'orb',ball:b});
+}
+function ensureStartingBalls(){
+ // 分裂核心提供的是每個星區／每次重生的永久起始球數；多重球 BUFF 額外產生的球不受此上限限制。
+ const target=Math.max(0,Math.min(4,effects.extra||0));
+ let current=shots.filter(s=>s.kind==='orb').length;
+ while(current<target){spawnExtra();current++}
+}
+function allBalls(){return [ball,...shots.filter(s=>s.kind==='orb').map(s=>s.ball)]}
+function burst(x,y,color,n=8){for(let i=0;i<n;i++){let a=Math.random()*Math.PI*2,v=Math.random()*3+1;particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:30+Math.random()*20,color,size:2+Math.random()*3})}}
+function drawAlien(a,t){
+ const bob=Math.sin(t*.002+a.phase)*2;
+ const x=Math.round(a.x),y=Math.round(a.y+bob);
+ if(a.type==='boss'){
+  const v=a.bossVariant||0;
+  if(v===0){
+   // 型態 1：原始粉紅重裝守衛，保留舊版外觀。
+   ctx.fillStyle='#24102d';ctx.fillRect(x+12,y+8,a.w-24,a.h-8);
+   ctx.fillStyle='#8d3f9f';ctx.fillRect(x+22,y,a.w-44,14);
+   ctx.fillStyle='#ff5e9c';ctx.fillRect(x+5,y+18,a.w-10,34);
+   ctx.fillStyle='#401c59';ctx.fillRect(x+18,y+26,a.w-36,26);
+   ctx.fillStyle='#ffe66d';ctx.fillRect(x+34,y+27,20,15);ctx.fillRect(x+a.w-54,y+27,20,15);
+   ctx.fillStyle='#fff';ctx.fillRect(x+40,y+31,7,7);ctx.fillRect(x+a.w-47,y+31,7,7);
+   ctx.fillStyle='#55f6e7';ctx.fillRect(x+a.w/2-12,y+42,24,17);
+   ctx.fillStyle='#b94cda';ctx.fillRect(x,y+27,12,24);ctx.fillRect(x+a.w-12,y+27,12,24);
+   ctx.fillStyle='#ffb4df';ctx.fillRect(x+28,y+58,18,9);ctx.fillRect(x+a.w-46,y+58,18,9);
+  }else if(v===1){
+   // 型態 2：青藍水晶體，菱形主殼、尖刺肩甲與紫色晶核。
+   ctx.fillStyle='#092b42';ctx.beginPath();ctx.moveTo(x+a.w/2,y-5);ctx.lineTo(x+a.w-8,y+20);ctx.lineTo(x+a.w-25,y+57);ctx.lineTo(x+a.w/2,y+a.h+2);ctx.lineTo(x+25,y+57);ctx.lineTo(x+8,y+20);ctx.closePath();ctx.fill();
+   ctx.fillStyle='#22b8c9';ctx.beginPath();ctx.moveTo(x+a.w/2,y+2);ctx.lineTo(x+a.w-22,y+24);ctx.lineTo(x+a.w/2+12,y+57);ctx.lineTo(x+22,y+24);ctx.closePath();ctx.fill();
+   ctx.fillStyle='#8af7f0';ctx.fillRect(x+13,y+17,23,8);ctx.fillRect(x+a.w-36,y+17,23,8);
+   ctx.fillStyle='#eaffff';ctx.fillRect(x+20,y+19,7,4);ctx.fillRect(x+a.w-27,y+19,7,4);
+   ctx.fillStyle='#6e62ff';ctx.beginPath();ctx.moveTo(x+a.w/2,y+30);ctx.lineTo(x+a.w/2+18,y+47);ctx.lineTo(x+a.w/2,y+64);ctx.lineTo(x+a.w/2-18,y+47);ctx.closePath();ctx.fill();
+   ctx.fillStyle='#c7ffff';ctx.fillRect(x+3,y+26,12,18);ctx.fillRect(x+a.w-15,y+26,12,18);
+   ctx.fillStyle='#2f7ee8';ctx.fillRect(x+36,y+58,20,8);ctx.fillRect(x+a.w-56,y+58,20,8);
+  }else{
+   // 型態 3：橘金甲蟲機械獸，寬大側翼、分節甲殼與綠色複眼。
+   ctx.fillStyle='#40200c';ctx.beginPath();ctx.moveTo(x+20,y+10);ctx.lineTo(x+a.w/2,y+1);ctx.lineTo(x+a.w-20,y+10);ctx.lineTo(x+a.w-5,y+43);ctx.lineTo(x+a.w/2,y+67);ctx.lineTo(x+5,y+43);ctx.closePath();ctx.fill();
+   ctx.fillStyle='#e87524';ctx.beginPath();ctx.moveTo(x+25,y+8);ctx.lineTo(x+a.w/2,y+4);ctx.lineTo(x+a.w/2-8,y+58);ctx.lineTo(x+17,y+42);ctx.closePath();ctx.fill();
+   ctx.fillStyle='#ffbd45';ctx.beginPath();ctx.moveTo(x+a.w-25,y+8);ctx.lineTo(x+a.w/2,y+4);ctx.lineTo(x+a.w/2+8,y+58);ctx.lineTo(x+a.w-17,y+42);ctx.closePath();ctx.fill();
+   ctx.fillStyle='#8c3c16';ctx.fillRect(x+9,y+25,28,18);ctx.fillRect(x+a.w-37,y+25,28,18);
+   ctx.fillStyle='#a6ff68';ctx.fillRect(x+16,y+29,13,8);ctx.fillRect(x+a.w-29,y+29,13,8);
+   ctx.fillStyle='#f7f0b0';ctx.fillRect(x+20,y+31,4,4);ctx.fillRect(x+a.w-24,y+31,4,4);
+   ctx.fillStyle='#7c3212';ctx.fillRect(x+a.w/2-5,y+15,10,43);
+   ctx.fillStyle='#ffd36a';ctx.beginPath();ctx.moveTo(x+a.w/2,y+30);ctx.lineTo(x+a.w/2+15,y+47);ctx.lineTo(x+a.w/2,y+58);ctx.lineTo(x+a.w/2-15,y+47);ctx.closePath();ctx.fill();
+   ctx.fillStyle='#ff8d32';ctx.fillRect(x,y+35,15,10);ctx.fillRect(x+a.w-15,y+35,15,10);
+  }
+  // Boss HP bar：依型態使用相同主色系。
+  const bossColors=['#ff5e9c','#35d9e8','#ff9b38'];
+  ctx.fillStyle='#17202d';ctx.fillRect(W/2-190,48,380,10);
+  ctx.fillStyle=bossColors[v];ctx.fillRect(W/2-188,50,376*(a.hp/a.max),6);
+  const bossNames=['SECTOR GUARDIAN','CRYSTAL WARDEN','SCARAB OVERLORD'];
+  ctx.fillStyle='#fff';ctx.font='12px monospace';ctx.textAlign='center';ctx.fillText(bossNames[v]+'  '+a.hp+' / '+a.max,W/2,40);ctx.textAlign='left';
+  return;
+ }
+ const palette={scout:'#72f5d5',tank:'#ff668e',swift:'#ffe66d',shield:'#8b91ff'};
+ const c=palette[a.type]||palette.scout;
+ ctx.fillStyle='#07111d';ctx.fillRect(x+3,y+2,a.w-6,a.h-4);
+ ctx.fillStyle=c;
+ if(a.type==='swift'){
+  ctx.fillRect(x+7,y+2,a.w-14,5);ctx.fillRect(x+2,y+7,a.w-4,10);
+  ctx.fillRect(x+7,y+17,6,6);ctx.fillRect(x+a.w-13,y+17,6,6);
+  ctx.fillRect(x-3,y+8,7,4);ctx.fillRect(x+a.w-4,y+8,7,4);
+ }else if(a.type==='shield'){
+  ctx.fillRect(x+8,y, a.w-16,5);ctx.fillRect(x+2,y+5,a.w-4,17);
+  ctx.fillRect(x+7,y+22,a.w-14,7);ctx.fillRect(x+12,y+9, a.w-24,9);
+  ctx.strokeStyle='#d9dcff';ctx.lineWidth=2;ctx.strokeRect(x+4,y+4,a.w-8,a.h-8);
+ }else{
+  ctx.fillRect(x+8,y,18,5);ctx.fillRect(x+3,y+5,28,13);
+  ctx.fillRect(x+8,y+18,6,6);ctx.fillRect(x+22,y+18,6,6);
+  ctx.fillRect(x,y+10,5,5);ctx.fillRect(x+29,y+10,5,5);
+ }
+ ctx.fillStyle='#07111d';
+ const eyeY=a.type==='swift'?y+9:y+8;
+ ctx.fillRect(x+9,eyeY,5,5);ctx.fillRect(x+a.w-14,eyeY,5,5);
+ ctx.fillStyle='#fff';ctx.fillRect(x+10,eyeY+1,2,2);ctx.fillRect(x+a.w-13,eyeY+1,2,2);
+ if(a.max>1){ctx.fillStyle='#26314b';ctx.fillRect(x+3,y-6,a.w-6,3);ctx.fillStyle='#ffe66d';ctx.fillRect(x+3,y-6,(a.w-6)*a.hp/a.max,3)}
+}
+function drawBuffIcon(type,cx,cy){
+ ctx.save();ctx.translate(cx,cy);ctx.strokeStyle='#07111d';ctx.fillStyle='#07111d';ctx.lineWidth=2.2;ctx.lineCap='round';ctx.lineJoin='round';
+ if(type==='wide'){
+  ctx.beginPath();ctx.moveTo(-8,0);ctx.lineTo(-2,0);ctx.moveTo(-6,-4);ctx.lineTo(-10,0);ctx.lineTo(-6,4);ctx.moveTo(8,0);ctx.lineTo(2,0);ctx.moveTo(6,-4);ctx.lineTo(10,0);ctx.lineTo(6,4);ctx.stroke();
+ }else if(type==='speed'){
+  // 明確的閃電主體，左側速度線避免與一般方向箭頭混淆
+  ctx.beginPath();ctx.moveTo(-10,-5);ctx.lineTo(-5,-5);ctx.moveTo(-11,0);ctx.lineTo(-6,0);ctx.moveTo(-10,5);ctx.lineTo(-5,5);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(2,-10);ctx.lineTo(-5,1);ctx.lineTo(0,1);ctx.lineTo(-2,10);ctx.lineTo(7,-3);ctx.lineTo(2,-3);ctx.closePath();ctx.fill();
+ }else if(type==='multi'){
+  for(const [x,y] of [[-6,-3],[5,-5],[2,6]]){ctx.beginPath();ctx.arc(x,y,3.2,0,Math.PI*2);ctx.fill()}
+ }else if(type==='energy'){
+  ctx.beginPath();ctx.moveTo(2,-9);ctx.lineTo(-6,1);ctx.lineTo(-1,1);ctx.lineTo(-3,9);ctx.lineTo(7,-3);ctx.lineTo(1,-3);ctx.closePath();ctx.fill();
+ }else if(type==='shield'){
+  ctx.beginPath();ctx.moveTo(0,-9);ctx.lineTo(8,-6);ctx.lineTo(7,2);ctx.quadraticCurveTo(5,7,0,10);ctx.quadraticCurveTo(-5,7,-7,2);ctx.lineTo(-8,-6);ctx.closePath();ctx.stroke();ctx.beginPath();ctx.moveTo(-4,0);ctx.lineTo(-1,3);ctx.lineTo(4,-3);ctx.stroke();
+ }else if(type==='repair'){
+  ctx.beginPath();ctx.moveTo(0,8);ctx.bezierCurveTo(-12,1,-10,-8,-4,-7);ctx.bezierCurveTo(-1,-7,0,-4,0,-3);ctx.bezierCurveTo(2,-9,10,-8,10,-2);ctx.bezierCurveTo(10,2,5,6,0,8);ctx.fill();
+ }
+ ctx.restore();
+}
+function bossLaserOriginY(boss){return boss.y+boss.h-5+Math.sin(performance.now()*.002+boss.phase)*2}
+function draw(){
+ ctx.fillStyle='#070b17';ctx.fillRect(0,0,W,H);
+ // starfield
+ for(const s of stars){ctx.globalAlpha=s.a;ctx.fillStyle='#b9dcff';ctx.fillRect(s.x,s.y,s.s,s.s)}ctx.globalAlpha=1;
+ // distant grid
+ ctx.strokeStyle='#132344';ctx.lineWidth=1;ctx.beginPath();for(let x=0;x<W;x+=48){ctx.moveTo(x,0);ctx.lineTo(x,H)}for(let y=0;y<H;y+=48){ctx.moveTo(0,y);ctx.lineTo(W,y)}ctx.stroke();
+ // top warning line
+ ctx.fillStyle='#172847';ctx.fillRect(28,34,W-56,2);
+ ctx.fillStyle='#55f6e7';ctx.fillRect(28,34,(W-56)*(aliens.length?1:0),2);
+ // BOSS 雷射預告：先以半透明危險區提示落點，發射後改為實體光束
+ const warningBoss=aliens.find(a=>a.type==='boss'&&a.attackState==='warning');
+ const firingBoss=aliens.find(a=>a.type==='boss'&&a.attackState==='firing');
+ if(warningBoss){
+  const originY=bossLaserOriginY(warningBoss),cx=warningBoss.x+warningBoss.w/2;
+  if(warningBoss.attackPattern==='laser'){
+   ctx.fillStyle='#ff5e9c22';ctx.fillRect(warningBoss.targetX-58,originY,116,paddle.y-originY);
+   ctx.strokeStyle='#ff8db8';ctx.setLineDash([10,8]);ctx.lineWidth=3;ctx.strokeRect(warningBoss.targetX-58,originY,116,paddle.y-originY);ctx.setLineDash([]);
+   ctx.fillStyle='#ffb4df';ctx.fillRect(warningBoss.targetX-13,originY-3,26,5);
+  }else{
+   // 彈幕攻擊先顯示瞄準標記，給玩家充足時間移動閃避。
+   ctx.strokeStyle=warningBoss.attackPattern==='aimed'?'#ff8db8':'#ffe66d';ctx.lineWidth=2;ctx.beginPath();ctx.arc(warningBoss.targetX, paddle.y-44, warningBoss.attackPattern==='aimed'?54:17, 0, Math.PI*2);ctx.stroke();
+   if(warningBoss.attackPattern!=='aimed'){ctx.beginPath();ctx.moveTo(warningBoss.targetX-25,paddle.y-44);ctx.lineTo(warningBoss.targetX+25,paddle.y-44);ctx.moveTo(warningBoss.targetX,paddle.y-69);ctx.lineTo(warningBoss.targetX,paddle.y-19);ctx.stroke();}
+   ctx.strokeStyle='#ffe66d88';ctx.setLineDash([6,9]);ctx.beginPath();ctx.moveTo(cx,originY);ctx.lineTo(warningBoss.targetX,paddle.y-44);ctx.stroke();ctx.setLineDash([]);
+  }
+  ctx.fillStyle='#ffb4d2';ctx.font='bold 15px monospace';ctx.textAlign='center';ctx.fillText('WARNING',warningBoss.attackPattern==='laser'?warningBoss.targetX:cx,Math.max(150,paddle.y-24));ctx.textAlign='left';
+ }
+ if(firingBoss&&firingBoss.attackPattern==='laser'){
+  const originY=bossLaserOriginY(firingBoss);ctx.fillStyle='#ff285c88';ctx.fillRect(firingBoss.targetX-58,originY,116,paddle.y-originY);ctx.fillStyle='#fff0f5';ctx.fillRect(firingBoss.targetX-8,originY,16,paddle.y-originY);ctx.fillStyle='#ffb4df';ctx.fillRect(firingBoss.targetX-16,originY-4,32,7);
+ }
+ if(bossBlast){
+  const progress=1-bossBlast.life/bossBlast.maxLife,rad=bossBlast.radius*(.58+.42*progress);
+  ctx.save();ctx.globalAlpha=Math.max(.12,bossBlast.life/bossBlast.maxLife);
+  const grad=ctx.createRadialGradient(bossBlast.x,bossBlast.y,rad*.12,bossBlast.x,bossBlast.y,rad);
+  grad.addColorStop(0,'rgba(255,230,109,.62)');grad.addColorStop(.62,'rgba(255,94,156,.28)');grad.addColorStop(1,'rgba(255,94,156,0)');
+  ctx.fillStyle=grad;ctx.beginPath();ctx.arc(bossBlast.x,bossBlast.y,rad,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle='#ffe66d';ctx.lineWidth=3;ctx.beginPath();ctx.arc(bossBlast.x,bossBlast.y,rad,0,Math.PI*2);ctx.stroke();
+  ctx.strokeStyle='#fff0c2';ctx.lineWidth=2;ctx.beginPath();ctx.arc(bossBlast.x,bossBlast.y,rad*.55,0,Math.PI*2);ctx.stroke();ctx.restore();
+ }
+ aliens.forEach(a=>drawAlien(a,performance.now()));
+ // 掉落型臨時強化
+ const dropStyle={wide:'#55f6e7',speed:'#ffe66d',multi:'#b69cff',energy:'#59c7ff',shield:'#8b91ff',repair:'#72f5a5'};
+ for(const d of drops){ctx.fillStyle=dropStyle[d.type]||dropStyle.repair;ctx.fillRect(d.x-13,d.y-11,26,22);ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.strokeRect(d.x-13,d.y-11,26,22);drawBuffIcon(d.type,d.x,d.y)}
+ // 大招蓄力／貫穿射線
+ if(specialCharging){
+  const progress=Math.min(1,specialChargeMs/1500);
+  // 橫向蓄力光帶定位在平台正上方；上方淡出高度維持 105px，與中央導引線長度分開計算。
+  const referenceGuideHeight=420,chargeLineY=paddle.y-8;
+  const half=paddle.w*.5*progress,topFadeY=chargeLineY-105;
+  ctx.save();
+  const glow=ctx.createLinearGradient(0,topFadeY,0,chargeLineY);
+  glow.addColorStop(0,'rgba(85,246,231,0)');glow.addColorStop(.55,`rgba(85,246,231,${.035+.08*progress})`);glow.addColorStop(1,`rgba(85,246,231,${.12+.18*progress})`);
+  ctx.fillStyle=glow;ctx.fillRect(paddle.x-half,topFadeY,half*2,chargeLineY-topFadeY);
+  ctx.shadowColor='#55f6e7';ctx.shadowBlur=7+progress*16;ctx.strokeStyle=`rgba(85,246,231,${.38+.55*progress})`;ctx.lineWidth=2+progress*4;
+  ctx.beginPath();ctx.moveTo(paddle.x-half,chargeLineY);ctx.lineTo(paddle.x+half,chargeLineY);ctx.stroke();
+  // 中央導引線維持縮短至平台上方約 210px；橫向光帶則固定貼近平台上緣。
+  ctx.shadowBlur=5;ctx.strokeStyle=`rgba(85,246,231,${.2+.35*progress})`;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(paddle.x,paddle.y-5);ctx.lineTo(paddle.x,Math.max(40,paddle.y-210));ctx.stroke();
+  ctx.fillStyle='#eaffff';ctx.globalAlpha=.55+.45*progress;ctx.fillRect(paddle.x-3,paddle.y-6,6,6);ctx.restore();
+ }
+ if(specialBeam){ctx.fillStyle='#55f6e799';ctx.fillRect(specialBeam.x-specialBeam.width/2,34,specialBeam.width,paddle.y-34);ctx.fillStyle='#eaffff';ctx.fillRect(specialBeam.x-specialBeam.width*.22,34,specialBeam.width*.44,paddle.y-34)}
+ // paddle
+ ctx.fillStyle='#1b5269';ctx.fillRect(paddle.x-paddle.w/2-4,paddle.y+4,paddle.w+8,paddle.h);
+ ctx.fillStyle='#55f6e7';ctx.fillRect(paddle.x-paddle.w/2,paddle.y,paddle.w,paddle.h);
+ ctx.fillStyle='#d8ffff';ctx.fillRect(paddle.x-paddle.w/2+8,paddle.y+3,paddle.w-16,3);
+ ctx.fillStyle='#ff5e9c';ctx.fillRect(paddle.x-5,paddle.y-4,10,4);
+ // balls
+ allBalls().forEach(b=>{ctx.fillStyle='#fff';ctx.fillRect(Math.round(b.x-b.r),Math.round(b.y-b.r),b.r*2,b.r*2);ctx.fillStyle='#55f6e7';ctx.fillRect(b.x-2,b.y-2,4,4)});
+ // laser shots
+ for(const s of shots.filter(s=>s.kind==='laser')){ctx.fillStyle='#ffe66d';ctx.fillRect(s.x-2,s.y,4,16);ctx.fillStyle='#fff7bc';ctx.fillRect(s.x-1,s.y,2,12)}
+ for(const s of shots.filter(s=>s.kind==='enemy')){ctx.fillStyle='#ff5e9c';ctx.fillRect(s.x-5,s.y-5,10,10);ctx.fillStyle='#ffe66d';ctx.fillRect(s.x-2,s.y-2,4,4)}
+ // particles
+ for(const p of particles){ctx.globalAlpha=Math.max(0,p.life/45);ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,p.size,p.size)}ctx.globalAlpha=1;
+ // bottom boundary
+ ctx.fillStyle='#25385b';ctx.fillRect(28,H-18,W-56,2);
+ ctx.fillStyle='#ff5e9c';ctx.font='12px monospace';ctx.fillText('SECTOR '+String(sector).padStart(2,'0'),34,24);
+ if(ball.stuck&&state==='playing'){ctx.fillStyle='#d8e7ff';ctx.font='14px monospace';ctx.textAlign='center';ctx.fillText('PRESS SPACE TO LAUNCH',W/2,H-88);ctx.textAlign='left'}
+}
+function update(dt){
+ if(state!=='playing')return;
+ const step=Math.min(dt/16.67,2)*1.12;
+ dt*=1.12; // 整體節奏提升約 12%，移動、頭目行動與冷卻同步加快
+ if(keys.ArrowLeft||keys.a||keys.A)paddle.x-=paddle.speed*step;
+ if(keys.ArrowRight||keys.d||keys.D)paddle.x+=paddle.speed*step;
+ if(mouseActive&&mouseX!==null)paddle.x+=(mouseX-paddle.x)*Math.min(.22*step,1);
+ paddle.x=Math.max(paddle.w/2+24,Math.min(W-paddle.w/2-24,paddle.x));
+ for(const b of allBalls()){if(b.stuck){b.x=paddle.x+(b.paddleOffset||0);b.y=paddle.y-18}}
+ if(effects.laser>0&&!ball.stuck){
+  laserCooldown-=dt;
+  if(laserCooldown<=0){
+   shots.push({kind:'laser',x:paddle.x+(Math.random()-.5)*paddle.w,y:paddle.y-10,vy:-9});
+   sfx('laser');laserCooldown=Math.max(450,1700-(effects.laser-1)*350)*(1-.15*relicCount('laser_cell'));
+  }
+ }
+ // BOSS 攻擊會隨星區逐步增加變化；每次攻擊都有預告，彈幕速度保持溫和。
+ const boss=aliens.find(a=>a.type==='boss');
+ if(boss){
+  boss.phase+=.00125*dt;
+  if(boss.attackState==='idle'||boss.attackState==='warning')boss.x=W/2-boss.w/2+Math.sin(boss.phase)*205;
+  if(!ball.stuck){
+   boss.attackTimer-=dt;
+   if(boss.attackTimer<=0){
+    if(boss.attackState==='idle'){
+     boss.attackState='warning';boss.attackCount=(boss.attackCount||0)+1;
+     const tier=Math.floor(sector/5);
+     // 第 5 區以雷射教學；第 10 區加入緩速追蹤彈；第 15 區起偶爾加入三向散射。
+     const canAim=tier>=2,canSpread=tier>=3;
+     boss.attackPattern=canSpread&&boss.attackCount%4===0?'spread':(canAim&&boss.attackCount%3===0?'aimed':'laser');
+     boss.targetX=boss.attackPattern==='laser'?boss.x+boss.w/2:paddle.x;
+     boss.attackTimer=difficulty==='hard'?760:1120;boss.laserHit=false;
+    }else if(boss.attackState==='warning'){
+     // 雷射預告期間持續跟隨 BOSS；在狀態切換當下再次同步，確保鎖定座標與 BOSS 完全一致。
+     if(boss.attackPattern==='laser')boss.targetX=boss.x+boss.w/2;
+     boss.attackState='firing';boss.attackTimer=boss.attackPattern==='laser'?(difficulty==='hard'?500:430):180;
+     if(boss.attackPattern==='aimed'){
+      // 第 10 星區起的鎖定招式：在預告位置引爆圓形範圍，不再繪製脫離 BOSS 的直線雷射。
+      bossBlast={x:boss.targetX,y:paddle.y-44,radius:76,life:520,maxLife:520,hit:false};
+      sfx('blast');burst(bossBlast.x,bossBlast.y,'#ff8bba',20);
+     }else if(boss.attackPattern==='spread'){
+      const sx=boss.x+boss.w/2,sy=boss.y+boss.h-3,dx=boss.targetX-sx,dy=(paddle.y-30)-sy;
+      const base=Math.atan2(dy,dx),speed=difficulty==='hard'?2.85:2.45;
+      const angles=[base-.32,base,base+.32];
+      for(const ang of angles)shots.push({kind:'enemy',x:sx,y:sy,vx:Math.cos(ang)*speed,vy:Math.sin(ang)*speed});
+     }
+    }else {boss.attackState='idle';boss.attackTimer=difficulty==='hard'?1250:1900}
+   }
+   if(boss.attackState==='warning'&&boss.attackPattern==='laser')boss.targetX=boss.x+boss.w/2;
+   if(boss.attackState==='firing'&&boss.attackPattern==='laser'&&!boss.laserHit&&Math.abs(paddle.x-boss.targetX)<(paddle.w/2+58)){
+    if(buffShield>0){buffShield--;boss.laserHit=true;burst(paddle.x,paddle.y,'#8b91ff',16)}
+    else{hp--;combo=1;boss.laserHit=true;sfx('damage');burst(paddle.x,paddle.y,'#ff5e9c',12);updateHud();if(hp<=0){gameOver();return}}
+   }
+   boss.dropTimer-=dt;
+   if(boss.dropTimer<=0){if(Math.random()<Math.min(.85,.35+.13*relicCount('lucky_drone')))dropBossBuff(boss.x+boss.w/2,boss.y+boss.h);boss.dropTimer=6500}
+  }
+ }
+ if(bossBlast){
+  bossBlast.life-=dt;
+  if(!bossBlast.hit){
+   const closestX=Math.max(paddle.x-paddle.w/2,Math.min(bossBlast.x,paddle.x+paddle.w/2));
+   const closestY=Math.max(paddle.y,Math.min(bossBlast.y,paddle.y+paddle.h));
+   const dx=bossBlast.x-closestX,dy=bossBlast.y-closestY;
+   if(dx*dx+dy*dy<=bossBlast.radius*bossBlast.radius){
+    bossBlast.hit=true;
+    if(buffShield>0){buffShield--;burst(paddle.x,paddle.y,'#8b91ff',18)}
+    else{hp--;combo=1;sfx('damage');burst(paddle.x,paddle.y,'#ff5e9c',14);updateHud();if(hp<=0){gameOver();return}}
+   }
+  }
+  if(bossBlast.life<=0)bossBlast=null;
+ }
+ // 迅捷型外星人會左右游移
+ for(const a of aliens){if(a.type==='swift'){a.x+=a.drift*step;if(a.x<40||a.x+a.w>W-40)a.drift*=-1}}
+ for(const b of allBalls()){
+  if(b.stuck)continue;
+  b.x+=b.vx*step;b.y+=b.vy*step;
+  if(b.x<b.r+24){b.x=b.r+24;b.vx=Math.abs(b.vx)}
+  if(b.x>W-b.r-24){b.x=W-b.r-24;b.vx=-Math.abs(b.vx)}
+  if(b.y<b.r+40){b.y=b.r+40;b.vy=Math.abs(b.vy)}
+  if(b.vy>0&&b.y+b.r>=paddle.y&&b.y-b.r<=paddle.y+paddle.h&&b.x>=paddle.x-paddle.w/2-b.r&&b.x<=paddle.x+paddle.w/2+b.r){
+   b.y=paddle.y-b.r-1;let offset=(b.x-paddle.x)/(paddle.w/2);b.vx=offset*5.4;b.vy=-Math.sqrt(Math.max(12,b.speed*b.speed-b.vx*b.vx));combo=Math.min(9+2*relicCount('combo_echo'),combo+1);comboTimer=180;
+   burst(b.x,paddle.y,'#55f6e7',4);sfx('bounce');
+  }
+  if(b.y>H+20){if(b===ball){const extra=shots.findIndex(s=>s.kind==='orb'&&s.ball===b);if(extra>=0)shots.splice(extra,1)}else{let idx=shots.findIndex(s=>s.kind==='orb'&&s.ball===b);if(idx>=0)shots.splice(idx,1)}}
+  for(let i=aliens.length-1;i>=0;i--){let a=aliens[i];if(b.x+b.r>a.x&&b.x-b.r<a.x+a.w&&b.y+b.r>a.y&&b.y-b.r<a.y+a.h){
+    a.hp-=(b.damage||1);addEnergy(1);sfx('hit');b.vy*=-1;b.y=a.y+a.h+b.r+1;burst(a.x+a.w/2,a.y+a.h/2,({tank:'#ff668e',swift:'#ffe66d',shield:'#8b91ff',boss:'#ff5e9c'})[a.type]||'#72f5d5',a.type==='boss'?10:5);
+    if(a.hp<=0){aliens.splice(i,1);addEnergy(a.type==='boss'?10:4);if(a.type==='boss'&&relicHas('repair_nanites'))hp=Math.min(maxHp,hp+2);score+=relicScore((a.type==='boss'?2500:100)*combo);burst(a.x+a.w/2,a.y+a.h/2,'#ffe66d',a.type==='boss'?48:12);sfx('explode');if(Math.random()<(.12+.13*relicCount('lucky_drone')))dropBuff(a.x+a.w/2,a.y+a.h/2)}
+    updateHud();break;
+  }}
+ }
+ if(shots.some(s=>s.kind==='orb'&&s.ball.y>H+20)){shots=shots.filter(s=>s.kind!=='orb'||s.ball.y<=H+20)}
+ for(let i=shots.length-1;i>=0;i--){
+  let s=shots[i];
+  if(s.kind==='laser'){
+   s.y+=s.vy*step;let hit=aliens.findIndex(a=>s.x>a.x&&s.x<a.x+a.w&&s.y<a.y+a.h&&s.y+16>a.y);
+   if(hit>=0){let a=aliens[hit];a.hp--;addEnergy(1);score+=25;burst(s.x,s.y,'#ffe66d',5);if(a.hp<=0){aliens.splice(hit,1);addEnergy(a.type==='boss'?10:4);if(a.type==='boss'&&relicHas('repair_nanites'))hp=Math.min(maxHp,hp+2);score+=relicScore(a.type==='boss'?2500:100);sfx('explode');if(Math.random()<(.12+.13*relicCount('lucky_drone')))dropBuff(a.x+a.w/2,a.y+a.h/2)}shots.splice(i,1);updateHud()}
+   else if(s.y<30)shots.splice(i,1);
+  }else if(s.kind==='enemy'){
+   s.x+=s.vx*step;s.y+=s.vy*step;
+   if(s.y+7>=paddle.y&&s.y-7<=paddle.y+paddle.h&&s.x>=paddle.x-paddle.w/2&&s.x<=paddle.x+paddle.w/2){
+    shots.splice(i,1);if(buffShield>0)buffShield--;else hp--;combo=1;sfx('damage');burst(s.x,s.y,'#ff5e9c',8);updateHud();
+    if(hp<=0){gameOver();return}
+   }else if(s.y>H||s.x<20||s.x>W-20)shots.splice(i,1);
+  }
+ }
+ for(let i=drops.length-1;i>=0;i--){let d=drops[i];d.y+=d.vy*step;if(d.y>paddle.y-8&&d.y<paddle.y+22&&Math.abs(d.x-paddle.x)<paddle.w/2+12){collectBuff(d);drops.splice(i,1)}else if(d.y>H)drops.splice(i,1)}
+ if(specialCharging){specialChargeMs+=dt;if(specialChargeMs>=1500)fireSpecialBeam();else updateEnergyHud()}
+ if(specialBeam){specialBeam.life-=dt;if(specialBeam.life<=0)specialBeam=null}
+ if(buffWideTimer>0){buffWideTimer-=dt;if(buffWideTimer<=0)paddle.w=Math.max(116,paddle.w-42)}
+ if(buffSpeedTimer>0){buffSpeedTimer-=dt;if(buffSpeedTimer<=0)for(const b of allBalls()){if(b.buffSpeedApplied){b.speed/=1.22;b.vx/=1.22;b.vy/=1.22;delete b.buffSpeedApplied}}}
+ particles=particles.filter(p=>p.life-->0);particles.forEach(p=>{p.x+=p.vx*step;p.y+=p.vy*step;p.vx*=.98;p.vy*=.98});
+ if(comboTimer>0)comboTimer-=step;else combo=1;
+ if(allBalls().every(b=>b.y>H+20)){
+  hp--;combo=1;sfx('damage');updateHud();
+  if(hp<=0){gameOver();return}
+  ball={x:paddle.x,y:paddle.y-18,vx:0,vy:0,r:7,speed:5.9+sector*.12,stuck:true,damage:ball.damage||1};
+  shots=shots.filter(s=>s.kind==='laser');
+  ensureStartingBalls();
+ }
+ if(specialBeam){
+  for(const a of [...aliens]){if(Math.abs((a.x+a.w/2)-specialBeam.x)<(a.w+specialBeam.width)/2&&!specialBeam.hitIds.includes(a)){a.hp-=a.type==='boss'?14:99;specialBeam.hitIds.push(a);burst(a.x+a.w/2,a.y+a.h/2,'#55f6e7',18);if(a.hp<=0){aliens.splice(aliens.indexOf(a),1);addEnergy(a.type==='boss'?10:4);score+=relicScore((a.type==='boss'?2500:100)*combo);if(a.type==='boss'&&relicHas('repair_nanites'))hp=Math.min(maxHp,hp+2);if(Math.random()<(.12+.13*relicCount('lucky_drone')))dropBuff(a.x+a.w/2,a.y+a.h/2);sfx('explode')}}}
+ }
+ if(aliens.length===0){sectorClear()}
+ updateHud();
+}
+function availableUpgradePool(){
+ // 脈衝雷射是「已取得後才能強化」的能力；未解鎖時不進入選項池。
+ return [...upgradePool.filter(u=>(u.id!=='laser'||(effects.laser>0&&effects.laser<3))&&(u.id!=='multi'||(effects.extra||0)<4)),...relicPool.filter(r=>relicCount(r.id)<3&&(!r.requires||r.requires()))];
+}
+function renderUpgradeChoices(){
+ const host=$('upgradeCards');host.innerHTML='';
+ upgradePicks.forEach((u,index)=>{
+  const isRelic=!!relicPool.find(r=>r.id===u.id);
+  const count=isRelic?relicCount(u.id):0;
+  const slot=document.createElement('div');slot.className='upgrade-slot';
+  const b=document.createElement('button');b.className='upgrade';
+  b.innerHTML=`<span class="ico">${u.icon}</span><strong>${isRelic?'遺物・':''}${u.name}${isRelic&&count?` ×${count+1}`:''}</strong><span>${u.desc}</span>`;
+  b.onclick=()=>{
+   if(state!=='upgrade')return;
+   u.apply();
+   if(isRelic)relics.push(u.id);
+   sfx('upgrade');sector++;
+   if(sector%5===0){
+    bossCheckpoint={sector,score,hp,paddleW:paddle.w,ballSpeed:ball.speed,ballDamage:ball.damage||1,effects:{...effects},relics:[...relics],difficulty};
+   }
+   ball.speed+=.35;makeWave();ball.x=paddle.x;ball.y=paddle.y-18;ball.vx=0;ball.vy=0;ball.stuck=true;delete ball.paddleOffset;
+   // 保留分裂核心建立的額外球；每次進入新星區時讓所有球回到平台待發射。
+   shots=shots.filter(s=>s.kind==='laser'||s.kind==='orb');
+   for(const orb of shots.filter(s=>s.kind==='orb')){orb.ball.stuck=true;orb.ball.vx=0;orb.ball.vy=0;orb.ball.speed=ball.speed;orb.ball.damage=ball.damage||1;}
+   ensureStartingBalls();
+   bossBlast=null;$('upgrade').classList.add('hidden');state='playing';updateHud();refreshRelicHud();updateEnergyHud();syncMusicMode(true);
+  };
+  const reroll=document.createElement('button');reroll.type='button';reroll.className='reroll-btn';
+  reroll.textContent=upgradeRerolled[index]?'已重骰':'🎲 重骰（1次）';reroll.disabled=upgradeRerolled[index];
+  reroll.onclick=(ev)=>{
+   ev.stopPropagation();if(state!=='upgrade'||upgradeRerolled[index])return;
+   const occupied=upgradePicks.filter((_,i)=>i!==index).map(x=>x.id);
+   const candidates=upgradePoolCurrent.filter(x=>x.id!==u.id&&!occupied.includes(x.id));
+   if(!candidates.length)return;
+   upgradePicks[index]=candidates[Math.floor(Math.random()*candidates.length)];upgradeRerolled[index]=true;renderUpgradeChoices();
+  };
+  slot.appendChild(b);slot.appendChild(reroll);host.appendChild(slot);
+ });
+}
+function sectorClear(){
+ sfx('upgrade');state='upgrade';syncMusicMode(true);$('upgrade').classList.remove('hidden');
+ upgradePoolCurrent=availableUpgradePool();
+ upgradePicks=[...upgradePoolCurrent].sort(()=>Math.random()-.5).slice(0,3);
+ upgradeRerolled=[false,false,false];
+ renderUpgradeChoices();
+}
+function gameOver(){
+ stopAudio();state='over';specialCharging=false;specialBeam=null;bossBlast=null;updateEnergyHud();
+ const bossDeath=sector%5===0&&aliens.some(a=>a.type==='boss');
+ $('finalText').textContent=`本次冒險抵達第 ${sector} 星區，取得 ${score.toLocaleString()} 分。`+(bossDeath&&difficulty==='easy'?'簡單模式可直接重新挑戰本次 BOSS，保留目前強化與遺物。':'再試一次，突破更遠的星域！');
+ $('retryBossBtn').classList.toggle('hidden',!(bossDeath&&difficulty==='easy'&&bossCheckpoint));
+ $('over').classList.remove('hidden');
+}
+function retryBoss(){
+ if(!bossCheckpoint)return;
+ const c=bossCheckpoint;
+ sector=c.sector;score=c.score;relics=[...c.relics];maxHp=5+relicCount('vital_core');hp=Math.min(maxHp,Math.max(3,c.hp));difficulty=c.difficulty;
+ effects={...c.effects};paddle={x:W/2,y:H-48,w:c.paddleW,h:14,speed:8};
+ ball={x:W/2,y:H-70,vx:0,vy:0,r:7,speed:c.ballSpeed,stuck:true,damage:c.ballDamage};
+ aliens=[];particles=[];shots=[];drops=[];laserCooldown=0;specialBeam=null;bossBlast=null;specialCharging=false;makeWave();ensureStartingBalls();hideAll();state='playing';updateHud();updateEnergyHud();refreshRelicHud();startAudio();syncMusicMode(true);
+}
+function togglePause(){if(state==='playing'){state='paused';$('pause').classList.remove('hidden')}else if(state==='paused'){state='playing';$('pause').classList.add('hidden');syncMusicMode()}updateEnergyHud()}
+function loop(ts){let dt=ts-last||16.67;last=ts;update(dt);draw();requestAnimationFrame(loop)}
+$('musicVolume').addEventListener('input',e=>setVolume('music',Number(e.target.value)/100));
+$('sfxVolume').addEventListener('input',e=>setVolume('sfx',Number(e.target.value)/100));
+setVolume('music',musicVolume);setVolume('sfx',sfxVolume);
+$('easyMode').onclick=()=>{difficulty='easy';$('easyMode').classList.add('active');$('hardMode').classList.remove('active');$('modeNote').textContent='簡單模式：敵人較弱；BOSS 戰失敗可直接重新挑戰。'};
+$('hardMode').onclick=()=>{difficulty='hard';$('hardMode').classList.add('active');$('easyMode').classList.remove('active');$('modeNote').textContent='困難模式：敵人更耐打，BOSS 雷射預告更短、持續更久；死亡後必須從頭開始。'};
+$('retryBossBtn').onclick=retryBoss;
+$('specialBtn').addEventListener('pointerdown',e=>{e.preventDefault();beginSpecialCharge()});
+$('specialBtn').addEventListener('pointerup',e=>{e.preventDefault();releaseSpecialCharge()});
+$('specialBtn').addEventListener('pointerleave',releaseSpecialCharge);
+$('specialBtn').addEventListener('pointercancel',releaseSpecialCharge);
+$('startBtn').onclick=()=>{startAudio();reset();launch();updateEnergyHud()};
+$('retryBtn').onclick=()=>{startAudio();reset();launch();updateEnergyHud()};
+$('resumeBtn').onclick=()=>{$('pause').classList.add('hidden');state='playing';startAudio()};
+$('soundBtn').onclick=()=>{soundOn=!soundOn;$('soundBtn').textContent=soundOn?'🔊 音效 ON':'🔇 音效 OFF';if(!soundOn)stopAudio();else if(state==='playing'){startAudio();syncMusicMode(true)}};
+window.addEventListener('keydown',e=>{keys[e.key]=true;if(e.key.toLowerCase()==='x'&&!e.repeat)beginSpecialCharge();if(['ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();if(e.key===' '){if(state==='menu'){$('startBtn').click()}else if(state==='playing')launch()}if(e.key.toLowerCase()==='p')togglePause()});
+window.addEventListener('keyup',e=>{keys[e.key]=false;if(e.key.toLowerCase()==='x')releaseSpecialCharge()});
+// 游標在遊戲畫布內時啟用滑鼠控制；離開畫布即交還方向鍵控制，不會卡在舊座標。
+function updatePointerPosition(clientX,clientY){
+ const r=canvas.getBoundingClientRect(),inside=clientX>=r.left&&clientX<=r.right&&clientY>=r.top&&clientY<=r.bottom;
+ mouseActive=inside;
+ if(inside)mouseX=Math.max(0,Math.min(W,(clientX-r.left)*W/r.width));
+}
+window.addEventListener('pointermove',e=>updatePointerPosition(e.clientX,e.clientY));
+canvas.addEventListener('pointerleave',()=>{mouseActive=false});
+canvas.addEventListener('touchmove',e=>{e.preventDefault();const r=canvas.getBoundingClientRect();mouseX=(e.touches[0].clientX-r.left)*W/r.width;mouseActive=true},{passive:false});
+window.addEventListener('blur',()=>{keys={};mouseActive=false;releaseSpecialCharge()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){keys={};mouseActive=false;releaseSpecialCharge()}});
+canvas.addEventListener('click',()=>{if(state==='playing')launch()});
+paddle={x:W/2,y:H-48,w:116,h:14,speed:8};ball={x:W/2,y:H-70,vx:0,vy:0,r:7,speed:5.9,stuck:true,damage:1};
+for(let i=0;i<90;i++)stars.push({x:Math.random()*W,y:Math.random()*H,s:Math.random()*2+.5,a:Math.random()*.55+.15});
+makeWave();updateEnergyHud();draw();requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
