@@ -6,41 +6,100 @@
 <title>遊戲選單</title>
 <style>
 *{box-sizing:border-box}
-body{font-family:system-ui,"Noto Sans TC",sans-serif;background:#0b0f1a;color:#e8ecf4;margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:48px 24px 24px}
-h1{margin:0 0 8px;font-size:30px;letter-spacing:.15em}
-.sub{color:#8b96b0;margin:0 0 36px;font-size:14px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;width:min(920px,100%)}
-a.card{display:block;padding:30px 20px 24px;border:1px solid #2a3550;border-radius:16px;background:#141b2e;color:inherit;text-decoration:none;text-align:center;transition:border-color .15s,transform .15s}
-a.card:hover{border-color:#5ee7ff;transform:translateY(-2px)}
-.name{font-size:21px;font-weight:700;margin-bottom:8px}
-.desc{color:#8b96b0;font-size:13px;line-height:1.6}
-.pc{display:inline-block;margin-top:12px;padding:3px 10px;border:1px solid #3d5a80;border-radius:999px;color:#9fd8ff;font-size:12px}
-footer{margin-top:auto;padding-top:48px;color:#39435c;font-size:11px;letter-spacing:.2em}
+body{font-family:system-ui,"Noto Sans TC",sans-serif;background:#070a12;color:#e8ecf4;margin:0;min-height:100vh;padding:36px 24px 20px}
+.wrap{max-width:1080px;margin:0 auto;display:flex;flex-direction:column;min-height:calc(100vh - 56px)}
+h1{margin:0 0 6px;font-size:30px;letter-spacing:.12em;text-align:center}
+.sub{color:#8b96b0;text-align:center;margin:0 0 28px;font-size:14px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:stretch}
+@media(max-width:720px){.grid{grid-template-columns:1fr}}
+.card{display:flex;flex-direction:column;border:1px solid #232c44;border-radius:18px;background:#0d1220;overflow:hidden}
+.art{position:relative;height:170px;flex:none}
+.art svg{display:block;width:100%;height:100%}
+.badge{position:absolute;top:14px;left:14px;background:rgba(5,8,15,.75);border:1px solid #39435c;border-radius:999px;padding:4px 12px;font-size:12px}
+.open{position:absolute;top:14px;right:14px;background:rgba(5,8,15,.75);border:1px solid #39435c;border-radius:999px;padding:4px 12px;font-size:12px;color:#c8d2e8}
+.body{display:flex;flex-direction:column;flex:1;padding:20px 22px 22px}
+.name{font-size:24px;font-weight:800;margin:0 0 4px}
+.tag{font-size:14px;font-weight:700;margin:0 0 12px}
+.desc{color:#c2cad9;font-size:14px;line-height:1.7;margin:0 0 12px}
+.ctrl{color:#7e8aa3;font-size:12.5px;line-height:1.6;margin:0 0 14px}
+.pc{align-self:flex-start;border:1px solid;border-radius:999px;padding:4px 12px;font-size:12px;margin-bottom:16px}
+.btnrow{margin-top:auto;display:flex;align-items:center;gap:14px}
+a.btn{display:inline-block;padding:12px 26px;border-radius:999px;color:#081018;font-weight:800;font-size:15px;text-decoration:none}
+a.btn:hover{filter:brightness(1.12)}
+.host{color:#5f6c88;font-size:12.5px}
+footer{margin-top:auto;padding-top:36px;text-align:center;color:#2c3550;font-size:11px;letter-spacing:.25em}
 </style>
 </head>
 <body>
+<div class="wrap">
 <h1>遊戲選單</h1>
-<p class="sub">點選一款遊戲開始遊玩</p>
+<p class="sub">鍵盤：按 1–4 直接開啟對應遊戲</p>
 <div class="grid">
-<a class="card" href="xujie/">
-<div class="name">虛界疾行</div>
-<div class="desc">第三人稱跑酷<br>霓虹城市與冰原疾滑</div>
-<span class="pc">推薦使用 PC 遊玩</span>
-</a>
-<a class="card" href="https://dust-draw.ai.studio">
-<div class="name">扳機反射</div>
-<div class="desc">反應對決<br>比誰的扳機更快</div>
-</a>
-<a class="card" href="sword/">
-<div class="name">劍與鍛造</div>
-<div class="desc">掛網點擊<br>鍛造你的神劍</div>
-<span class="pc">推薦使用 PC 遊玩</span>
-</a>
-<a class="card" href="alienbreake/">
-<div class="name">alienbreake</div>
-<div class="desc">打磚塊<br>擊退外星人陣列</div>
-</a>
+
+<section class="card">
+<div class="art">
+<svg viewBox="0 0 520 170" preserveAspectRatio="none"><rect width="520" height="170" fill="#141033"/><rect x="30" y="45" width="55" height="125" fill="#0d1b33"/><rect x="110" y="70" width="45" height="100" fill="#0d1b33"/><rect x="380" y="55" width="50" height="115" fill="#0d1b33"/><rect x="455" y="80" width="42" height="90" fill="#0d1b33"/><g fill="#37e6ff"><rect x="45" y="65" width="8" height="4"/><rect x="60" y="90" width="8" height="4"/><rect x="395" y="80" width="8" height="4"/></g><g fill="#ff4fd8"><rect x="52" y="115" width="8" height="4"/><rect x="468" y="105" width="8" height="4"/></g><circle cx="260" cy="78" r="34" fill="none" stroke="#37e6ff" stroke-width="5"/><path d="M260 44 a34 34 0 0 1 30 51" fill="none" stroke="#ff4fd8" stroke-width="5"/><line x1="150" y1="128" x2="238" y2="92" stroke="#ffe98a" stroke-width="4" stroke-linecap="round"/><g stroke="#1d4b66" stroke-width="2"><line x1="60" y1="170" x2="200" y2="128"/><line x1="190" y1="170" x2="245" y2="128"/><line x1="330" y1="170" x2="280" y2="128"/><line x1="460" y1="170" x2="325" y2="128"/></g></svg>
+<span class="badge">3D 跑酷</span><span class="open">新分頁開啟 ↗</span>
+</div>
+<div class="body">
+<h2 class="name">虛界疾行</h2>
+<p class="tag" style="color:#37e6ff">霓虹城市跑酷</p>
+<p class="desc">在虛擬世界裡奔跑、跑牆、滑鏟、揮光劍。三條路線：新手教學、霓虹飛越線、冰原疾滑。</p>
+<p class="ctrl">WASD 移動 · 空白鍵跳躍 · Shift 奔跑 · F 光劍 · 手機有虛擬搖桿</p>
+<span class="pc" style="color:#37e6ff;border-color:#1d6b80">推薦使用 PC 遊玩</span>
+<div class="btnrow"><a class="btn" style="background:#3ee6ff" href="xujie/" target="_blank" rel="noopener">▶ 開始遊戲</a><span class="host">chillsugar940.github.io · 按 1</span></div>
+</div>
+</section>
+
+<section class="card">
+<div class="art">
+<svg viewBox="0 0 520 170" preserveAspectRatio="none"><rect width="520" height="170" fill="#7a3410"/><rect y="105" width="520" height="65" fill="#2a1408"/><rect x="35" y="82" width="80" height="88" fill="#3a1c0a"/><rect x="405" y="88" width="85" height="82" fill="#3a1c0a"/><circle cx="260" cy="88" r="46" fill="#ffd98a"/><circle cx="260" cy="88" r="58" fill="none" stroke="#ffe9bd" stroke-width="3"/><g stroke="#ffe9bd" stroke-width="3"><line x1="260" y1="8" x2="260" y2="168"/><line x1="180" y1="88" x2="340" y2="88"/></g><circle cx="260" cy="88" r="4" fill="#fff6df"/><rect x="52" y="128" width="14" height="14" fill="#ffd98a"/><rect x="452" y="128" width="14" height="14" fill="#ffd98a"/></svg>
+<span class="badge">反應決鬥</span><span class="open">新分頁開啟 ↗</span>
+</div>
+<div class="body">
+<h2 class="name">扳機反射</h2>
+<p class="tag" style="color:#ffb03a">Trigger Reflex · 西部快槍決鬥</p>
+<p class="desc">像素西部小鎮的拔槍對決：盯著對手、忍住假動作，在正確的瞬間扣下扳機。還有心理戰與線上 1v1。</p>
+<p class="ctrl">滑鼠 / 觸控瞄準與開槍 · 反應速度決定勝負</p>
+<div class="btnrow"><a class="btn" style="background:#ffb03a" href="https://dust-draw.ai.studio" target="_blank" rel="noopener">▶ 開始遊戲</a><span class="host">dust-draw.ai.studio · 按 2</span></div>
+</div>
+</section>
+
+<section class="card">
+<div class="art">
+<svg viewBox="0 0 520 170" preserveAspectRatio="none"><rect width="520" height="170" fill="#33160a"/><path d="M0 170 L110 70 L190 170 Z" fill="#1d0f08"/><path d="M150 170 L280 55 L400 170 Z" fill="#241208"/><path d="M340 170 L450 80 L520 170 Z" fill="#1d0f08"/><g transform="rotate(38 270 80)"><rect x="264" y="8" width="11" height="88" rx="5" fill="#e8ecf4"/><rect x="238" y="94" width="62" height="11" rx="5" fill="#ffb03a"/><rect x="263" y="105" width="13" height="34" rx="6" fill="#8a4b1d"/></g><path d="M120 150 l14-30 14 30-14 12z" fill="#37e6c8"/><path d="M395 152 l13-28 13 28-13 11z" fill="#b78aff"/><path d="M80 158 l10-22 10 22-10 9z" fill="#ffd23e"/></svg>
+<span class="badge">鍛造冒險</span><span class="open">新分頁開啟 ↗</span>
+</div>
+<div class="body">
+<h2 class="name">劍與鍛造</h2>
+<p class="tag" style="color:#ff8a4a">劍與礦脈 — 鍛造與冒險</p>
+<p class="desc">前往五大礦境採集礦石，自由組合材料鍛造屬於你的武器，再去挑戰各關卡的守護者。</p>
+<p class="ctrl">滑鼠 / 觸控操作 · 採礦、鍛造、戰鬥一條龍</p>
+<span class="pc" style="color:#ff8a4a;border-color:#8a4b1d">推薦使用 PC 遊玩</span>
+<div class="btnrow"><a class="btn" style="background:#ff8a4a" href="sword/" target="_blank" rel="noopener">▶ 開始遊戲</a><span class="host">chillsugar940.github.io · 按 3</span></div>
+</div>
+</section>
+
+<section class="card">
+<div class="art">
+<svg viewBox="0 0 520 170" preserveAspectRatio="none"><rect width="520" height="170" fill="#0a1024"/><g fill="#8b96b0"><circle cx="60" cy="35" r="2"/><circle cx="450" cy="28" r="2"/><circle cx="390" cy="120" r="2"/><circle cx="90" cy="125" r="2"/></g><g fill="#ff5f9e"><rect x="105" y="42" width="58" height="16"/><rect x="118" y="58" width="12" height="14"/><rect x="140" y="58" width="12" height="14"/></g><g fill="#37e6c8"><rect x="215" y="30" width="90" height="22"/><rect x="232" y="52" width="16" height="20"/><rect x="272" y="52" width="16" height="20"/></g><g fill="#ffd23e"><rect x="375" y="42" width="58" height="16"/><rect x="388" y="58" width="12" height="14"/><rect x="410" y="58" width="12" height="14"/></g><circle cx="330" cy="118" r="11" fill="none" stroke="#e8ecf4" stroke-width="3"/><circle cx="330" cy="118" r="4" fill="#e8ecf4"/><line x1="322" y1="126" x2="285" y2="150" stroke="#37e6c8" stroke-width="3" stroke-dasharray="6 6"/><rect x="215" y="152" width="110" height="10" rx="5" fill="#37e6c8"/></svg>
+<span class="badge">街機 Roguelike</span><span class="open">新分頁開啟 ↗</span>
+</div>
+<div class="body">
+<h2 class="name">alienbreake</h2>
+<p class="tag" style="color:#37e6c8">星際清除計畫：Alien Breaker</p>
+<p class="desc">它們不是磚塊，是入侵者。用能量球打穿外星陣列、辨識不同外星人，每 5 個星區迎戰頭目，還能強化戰機。</p>
+<p class="ctrl">←→ / A D 或滑鼠移動擋板 · 空白鍵發射 · X 蓄力大招 · P 暫停</p>
+<div class="btnrow"><a class="btn" style="background:#37e6c8" href="alienbreake/" target="_blank" rel="noopener">▶ 開始遊戲</a><span class="host">chillsugar940.github.io · 按 4</span></div>
+</div>
+</section>
+
 </div>
 <footer>11225743</footer>
+</div>
+<script>
+var urls=["xujie/","https://dust-draw.ai.studio","sword/","alienbreake/"];
+document.addEventListener("keydown",function(e){var i=parseInt(e.key,10)-1;if(i>=0&&i<4)window.open(urls[i],"_blank","noopener");});
+</script>
 </body>
 </html>
