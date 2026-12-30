@@ -22,8 +22,8 @@
   #scene canvas { display:block; width:100%; height:100%; }
 
   #speedfx { position:absolute; inset:0; pointer-events:none; opacity:0;
-    background:radial-gradient(ellipse at center, transparent 54%, rgba(34,211,238,.10) 80%, rgba(5,8,24,.72) 100%);
-    box-shadow:inset 0 0 18vmax 4vmax rgba(5,8,24,.85); transition:opacity .2s linear; }
+    background:radial-gradient(ellipse at center, transparent 50%, rgba(34,211,238,.10) 78%, rgba(5,8,24,.86) 100%);
+    transition:opacity .2s linear; }
   #flash { position:absolute; inset:0; pointer-events:none; opacity:0;
     background:radial-gradient(ellipse at center, transparent 42%, rgba(244,63,94,.55) 100%); }
   #fade { position:absolute; inset:0; pointer-events:none; opacity:0; background:#05081a; transition:opacity .18s; }
@@ -214,9 +214,9 @@
     background:rgba(34,211,238,.55); border:2px solid rgba(255,227,194,.8);
     transform:translate(-50%,-50%); }
   .tBtn { position:absolute; pointer-events:auto; touch-action:none; border-radius:50%;
-    border:2px solid rgba(226,232,255,.45); background:rgba(10,14,30,.45); color:#eef2ff;
+    border:2px solid rgba(226,232,255,.45); background:rgba(10,14,30,.58); color:#eef2ff;
     font-family:inherit; font-weight:900; display:flex; flex-direction:column; align-items:center;
-    justify-content:center; backdrop-filter:blur(4px); }
+    justify-content:center; }
   .tBtn svg { width:26px; height:26px; fill:none; stroke:currentColor; stroke-width:2.6;
     stroke-linecap:round; stroke-linejoin:round; }
   .tBtn span { font-size:11px; letter-spacing:.1em; margin-top:1px; }
@@ -356,7 +356,7 @@
     box-shadow:0 0 0 2px rgba(5,8,24,.85), 0 0 0 4px #fff, 0 0 16px var(--c),
       inset 0 -4px 7px rgba(0,0,0,.28), inset 0 3px 5px rgba(255,255,255,.45); }
 
-  #over, #pauseOv, #failOv { background:rgba(5,8,24,.55); backdrop-filter:blur(3px); }
+  #over, #pauseOv, #failOv { background:rgba(5,8,24,.62); }
   #failOv .card { border-color:rgba(251,113,133,.55); }
   #failOv h2 { color:#fda4af; text-shadow:0 0 24px rgba(244,63,94,.55); }
   #failOv .ghostBtn { margin:10px 5px 0; }
@@ -863,14 +863,14 @@ var AudioSys={
     this.musicFilter.connect(this.musicMuffleGain);
     this.musicMuffleGain.connect(this.musicGain);
     this.musicGain.connect(this.master);
-    /* decode all three tracks and the ice-wall break up front
-       (files were prefetched at load) so entering a course --
-       or warping between them, or breaking the first wall --
-       never waits on a decode; nothing plays until playMusic
-       is called from a start/warp action, so the menu stays
-       silent */
-    this.loadMusic('tutorial');this.loadMusic('neon');
-    this.loadMusic('ice');
+    /* decode only the ice-wall break up front. Music tracks
+       decode on demand -- the selected course plus the next
+       one in the chain (preloadMusic / playMusic) -- so at
+       most two decoded tracks (~25MB each as float PCM) are
+       ever resident instead of all three; the third is
+       released after each crossfade. Nothing plays until
+       playMusic is called from a start/warp action, so the
+       menu stays silent. */
     this.loadIceBreak();
     var len=ctx.sampleRate*2,buf=ctx.createBuffer(1,len,ctx.sampleRate),d=buf.getChannelData(0),last=0;
     for(var i=0;i<len;i++){var w=Math.random()*2-1;last=(last+0.03*w)/1.03;d[i]=last*3.2;}
@@ -1222,12 +1222,14 @@ var AudioSys={
      slider temporarily lifts the muffle on that same voice --
      no second voice, no restart, position never jumps */
   musicPreviewOn:false,
-  prefetchMusic:function(){
-    /* fetch the files at page load (no audio, no autoplay
-       issue) so decode on first interaction is instant */
+  prefetchMusic:function(levels){
+    /* fetch compressed files ahead (no audio, no autoplay
+       issue) so decode on first interaction is fast. At page
+       load only the tutorial (the menu's opening course) is
+       fetched; other courses fetch when selected/needed. */
     if(typeof fetch!=='function')return;
     var self=this;
-    ['tutorial','neon','ice'].forEach(function(level){
+    (levels||['tutorial']).forEach(function(level){
       if(self.musicData[level])return;
       self.musicData[level]=fetch(self.musicTracks[level].url)
         .then(function(r){
@@ -1265,6 +1267,7 @@ var AudioSys={
       var loopEnd=Math.min(buffer.duration-0.02,loopStart+def.musical);
       var entry={buffer:buffer,loopStart:loopStart,loopEnd:loopEnd};
       self.musicBuffers[level]=entry;
+      delete self.musicData[level]; /* decoded: drop the mp3 */
       return entry;
     }).catch(function(){
       /* music stays off, game goes on; a later playMusic retries */
@@ -1272,6 +1275,61 @@ var AudioSys={
       return null;
     });
     return this.musicLoading[level];
+  },
+  /* decode a course's track and the next course's (the warp
+     target) so entering / warping never waits, then release
+     every other decoded track. Menu selection and course
+     entry both come through here or playMusic. */
+  preloadMusic:function(level){
+    if(!level)return;
+    this.prefetchMusic([level]);
+    if(!this.ctx)return;
+    this.loadMusic(level);
+    var next=(typeof NEXT_LEVEL!=='undefined')?
+      NEXT_LEVEL[level]:null;
+    if(next)this.loadMusic(next);
+    this._scheduleMusicRelease(1.2);
+  },
+  _releaseMusicExcept:function(keep){
+    var self=this,pending=false;
+    Object.keys(this.musicBuffers).forEach(function(level){
+      if(keep.indexOf(level)>=0)return;
+      var inUse=self.musicVoices.some(function(v){
+        return v.level===level&&v.src;});
+      if(inUse){pending=true;return;}
+      delete self.musicBuffers[level];
+      delete self.musicData[level];
+      delete self.musicLoading[level];
+    });
+    /* a track still decoding lands in musicBuffers after this
+       pass; report it so the caller can retry once */
+    Object.keys(this.musicLoading).forEach(function(level){
+      if(keep.indexOf(level)<0&&!self.musicBuffers[level])
+        pending=true;
+    });
+    return pending;
+  },
+  /* release decoded tracks other than the desired course and
+     its warp target (or, in the menu, the previewed course).
+     Delayed past any crossfade so a fading-out voice's
+     buffer is never freed under it -- the crossfade itself
+     is untouched. */
+  _scheduleMusicRelease:function(delaySec,retries){
+    var self=this;
+    if(this._musicReleaseTimer)
+      clearTimeout(this._musicReleaseTimer);
+    this._musicReleaseTimer=setTimeout(function(){
+      self._musicReleaseTimer=null;
+      var keep=[];
+      var cur=self.musicDesired||
+        (typeof currentLevel!=='undefined'?currentLevel:null);
+      if(cur)keep.push(cur);
+      var next=cur&&(typeof NEXT_LEVEL!=='undefined')?
+        NEXT_LEVEL[cur]:null;
+      if(next)keep.push(next);
+      if(self._releaseMusicExcept(keep)&&(retries||0)<2)
+        self._scheduleMusicRelease(2,(retries||0)+1);
+    },Math.max(0,delaySec)*1000);
   },
   /* pause muffle: lowpass down to 600Hz and level to 0.35, like
      hearing the track through a wall; lifting it restores the
@@ -1359,6 +1417,13 @@ var AudioSys={
     if(!this.ctx)return;
     this.musicPreviewOn=false;
     fade=(fade==null?1.1:fade);delay=delay||0;
+    /* decode the warp target ahead so the crossfade into it
+       never waits; release anything else once this fade is
+       fully done (delay + fade + margin) */
+    var next=(typeof NEXT_LEVEL!=='undefined')?
+      NEXT_LEVEL[level]:null;
+    if(next)this.loadMusic(next);
+    this._scheduleMusicRelease(delay+fade+0.8);
     var gen=++this.musicGen;
     this.musicDesired=level;this.musicDuck=1;
     var cur=this.musicCurrent;
@@ -1386,6 +1451,8 @@ var AudioSys={
     this.musicGen++;
     this.musicDesired=null;this.musicPaused=false;this.musicDuck=1;
     this._setMuffle(false,fade==null?0.8:fade);
+    /* menu: keep only the previewed course decoded */
+    this._scheduleMusicRelease((fade==null?0.8:fade)+0.8);
     var voices=this.musicVoices.slice();
     this.musicVoices=[];this.musicCurrent=null;
     for(var i=0;i<voices.length;i++)
@@ -1674,8 +1741,8 @@ var texDeck=makeTex(512,512,function(g,w,h){
   g.globalAlpha=1;
   /* baked neon sheen: soft cyan / magenta streaks smeared across
      the slab, like city light reflecting on a polished deck.
-     Very low alpha -- the guide-strip smear quads carry the
-     strong reflection, this just stops the deck reading flat. */
+     Very low alpha, gradient-edged -- just stops the deck
+     reading flat (no hard-edged reflection quads on top). */
   [['rgba(34,211,238,',0.10],['rgba(232,121,249,',0.08],
    ['rgba(167,139,250,',0.07]].forEach(function(cfg){
     for(var s=0;s<5;s++){
@@ -1992,7 +2059,7 @@ var lockTex=makeTex(256,256,function(g,w,h){
    bright white-cyan core inside a soft neon halo, like an
    oversized subtitle hovering in the air. */
 function floatingTitleTexture(title,color){
-  return makeTex(2048,512,function(g,w,h){
+  var tex=makeTex(2048,512,function(g,w,h){
     g.clearRect(0,0,w,h);
     g.textAlign='center';g.textBaseline='middle';
     g.font='900 296px "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif';
@@ -2016,6 +2083,8 @@ function floatingTitleTexture(title,color){
     g.fillStyle='rgba(255,255,255,.92)';
     g.fillText(title,w/2,h/2-3);
   });
+  tex.anisotropy=1; /* camera-facing text: no aniso needed */
+  return tex;
 }
 
 /* tutorial floating subtitle: big lesson title + one instruction
@@ -2023,7 +2092,7 @@ function floatingTitleTexture(title,color){
    dark ink with a white halo so it reads against the white
    virtual world the way the neon title reads against the night */
 function floatingSubtitleTexture(title,line,titleOnly){
-  return makeTex(2048,640,function(g,w,h){
+  var tex=makeTex(2048,640,function(g,w,h){
     g.clearRect(0,0,w,h);
     g.textAlign='center';g.textBaseline='middle';
     function fitFont(text,weight,size,maxW){
@@ -2051,6 +2120,8 @@ function floatingSubtitleTexture(title,line,titleOnly){
     g.fillText(line,w/2,445);g.fillText(line,w/2,445);
     g.shadowBlur=0;
   });
+  tex.anisotropy=1;
+  return tex;
 }
 
 /* ================= Renderer / Scene ================= */
@@ -2072,13 +2143,58 @@ try{
   var rname=dbg?String(glCtx.getParameter(dbg.UNMASKED_RENDERER_WEBGL)):'';
   softwareGL=/swiftshader|software|llvmpipe|angle \(google/i.test(rname);
 }catch(err){}
+var basePixelRatio=1,dynScale=1,pausedDirty=true;
 function applySize(){
   var w=window.innerWidth,h=window.innerHeight;
-  /* full-resolution rendering with device pixel ratio (capped for perf) */
   var dpr=window.devicePixelRatio||1;
-  renderer.setPixelRatio(softwareGL?1:Math.max(1,Math.min(dpr,1.5,1600/w)));
+  /* cap the drawing buffer at 1080p: at most 1920 wide,
+     1080 tall and 1920*1080 total pixels (and 1.5x device
+     ratio). Most PCs are 1080p, so 2K/4K screens draw
+     1920x1080 instead of native res; smaller windows draw
+     at their own size. Dynamic resolution only scales
+     below this cap. No lower clamp of 1 -- that clamp is
+     what used to defeat the cap entirely on big monitors. */
+  basePixelRatio=Math.min(dpr,1.5,1920/w,1080/h,
+    Math.sqrt(1920*1080/Math.max(1,w*h)));
+  if(softwareGL)basePixelRatio=Math.min(basePixelRatio,1);
+  if(dynScale<dynMinScale())dynScale=dynMinScale();
+  renderer.setPixelRatio(basePixelRatio*dynScale);
   renderer.setSize(w,h,false);
   camera.aspect=w/h;camera.updateProjectionMatrix();
+  pausedDirty=true; /* a resize clears the canvas: if paused,
+    the frozen frame must be redrawn once (see animate) */
+  dynWarmup=Math.max(dynWarmup,0.5); /* resize hitch != load */
+}
+/* dynamic resolution: sustained frame times over budget step
+   dynScale down (effective ratio floor ~0.65, or the cap
+   itself when the cap is already lower); sustained headroom
+   steps it back up slowly. Hysteresis + cooldowns keep it
+   from oscillating, and sampling only runs while playing /
+   warping, so menu and pause never shrink the picture. */
+var dynEmaMs=16.7,dynCooldown=0,dynGoodTime=0,dynWarmup=0;
+function dynMinScale(){
+  return Math.min(1,Math.max(0.5,0.65/basePixelRatio));
+}
+function updateDynamicResolution(frameMs,dt){
+  if(dynWarmup>0){dynWarmup-=dt;dynEmaMs=frameMs;return;}
+  if(frameMs>100)return; /* tab switch / hitch: not a sample */
+  dynEmaMs+=(frameMs-dynEmaMs)*0.06;
+  dynCooldown-=dt;
+  if(dynCooldown>0)return;
+  if(dynEmaMs>19.5&&dynScale>dynMinScale()+0.001){
+    dynScale=Math.max(dynMinScale(),dynScale*0.85);
+    renderer.setPixelRatio(basePixelRatio*dynScale);
+    renderer.setSize(window.innerWidth,window.innerHeight,false);
+    dynCooldown=0.6;dynGoodTime=0;
+  }else if(dynEmaMs<12.5&&dynScale<1){
+    dynGoodTime+=dt;
+    if(dynGoodTime>2){
+      dynScale=Math.min(1,dynScale*1.08);
+      renderer.setPixelRatio(basePixelRatio*dynScale);
+      renderer.setSize(window.innerWidth,window.innerHeight,false);
+      dynCooldown=0.6;dynGoodTime=0;
+    }
+  }else dynGoodTime=0;
 }
 
 var scene=new THREE.Scene();
@@ -2122,6 +2238,7 @@ var iceUnlocked=false,icePickup=null,skating=false,skateFast=false;
 var bladeDeploy=0,skateBlend=0,skateLean=0,skateTrailT=0,skateSprayT=0;
 var iceLastSlope=0; /* slope of the last ice ground touched (ramp launch) */
 var iceTrails=[],icePenguins=[],iceSeaTex=null,iceWalls=[];
+var iceTrailCursor=0,iceTrailActive=0;
 /* ice centreline (built with the course): samples + segments
    drive the ribbon mesh, the continuous ground height, the
    guard/cave lateral walls and the curved wall-run wall */
@@ -2133,7 +2250,8 @@ var skatePushW=0; /* 1 while pushing, 0 while gliding (pose) */
 var neonEnv=new THREE.Group();scene.add(neonEnv);
 function levelDataInit(){
   return {checkpoints:[],cores:[],barriers:[],sentinels:[],
-    practiceTargets:[],finishPos:null,finishBanner:null,spawnPos:null};
+    practiceTargets:[],finishPos:null,finishBanner:null,spawnPos:null,
+    finishHalfW:5};
 }
 var levelData={neon:levelDataInit(),tutorial:levelDataInit(),
   ice:levelDataInit()};
@@ -2144,6 +2262,7 @@ var sentinels=levelData.neon.sentinels;
 var practiceTargets=levelData.neon.practiceTargets;
 var finishPos=new THREE.Vector3(0,6.4,-816);
 var finishBanner=null;
+var finishHalfW=12; /* finish trigger half width (platform width) */
 var camera=new THREE.PerspectiveCamera(68,window.innerWidth/window.innerHeight,0.25,1600);
 camera.position.set(7,4,12);
 applySize();
@@ -2181,7 +2300,14 @@ var hemiLight=new THREE.HemisphereLight(0x9db8ff,0x0a0e20,0.42);
 scene.add(hemiLight);
 var sunLight=new THREE.DirectionalLight(0xdfeaff,0.72);
 sunLight.castShadow=true;
-sunLight.shadow.mapSize.set(softwareGL?512:1024,softwareGL?512:1024);
+/* 512 shadow map (was 1024): the shadow camera box is 72m
+   across and the blob shadow carries the contact grounding,
+   so the softer map costs little visually. The map also
+   re-renders only every other frame (see animate) instead
+   of every frame. */
+sunLight.shadow.mapSize.set(512,512);
+renderer.shadowMap.autoUpdate=false;
+renderer.shadowMap.needsUpdate=true;
 sunLight.shadow.camera.left=-36;sunLight.shadow.camera.right=36;
 sunLight.shadow.camera.top=36;sunLight.shadow.camera.bottom=-36;
 sunLight.shadow.camera.near=5;sunLight.shadow.camera.far=190;
@@ -2223,16 +2349,13 @@ var mistPuffs=[];  /* {spr,vx} drifting fog billows */
      tints stay deep and saturated (cyan / violet) so the sea
      glows with the city's neon instead of washing pale */
   mistPlane(-30,0x0a1130,1,5,0.4,0.0016,0.0007,true);
-  mistPlane(-23,0x232c66,0.95,7,1.9,0.0026,0.0011,false);
-  mistPlane(-18.5,0x175d7d,0.85,10,3.4,0.0038,0.0016,false);
-  mistPlane(-14.5,0x4a3a85,0.68,16,5.1,0.0054,0.0022,false);
-  mistPlane(-11.5,0x3d7ea6,0.55,22,2.6,0.0076,0.0030,false);
-  /* fine near wisps: small-scale crests so the sea has detail
-     even when seen close from a rooftop edge */
-  mistPlane(-10.2,0x4fa8c9,0.42,34,4.2,0.0105,0.0042,false);
-  /* one high, sparse wisp sheet so the sea has a top surface
-     catching the city glow when seen from the high rooftops */
-  mistPlane(-8.6,0x6d5fb8,0.26,48,1.2,0.0135,0.0052,false);
+  /* three transparent sheets (was six): the mid cyan body,
+     the near crest layer and the high sparse wisp, each a
+     little denser so the sea keeps its layered glow with
+     half the full-screen transparent overdraw */
+  mistPlane(-18.5,0x1a6484,0.92,10,3.4,0.0038,0.0016,false);
+  mistPlane(-11.5,0x4588b0,0.72,22,2.6,0.0076,0.0030,false);
+  mistPlane(-8.6,0x6d5fb8,0.34,48,1.2,0.0135,0.0052,false);
   /* soft billows drifting through the sea, neon-tinted */
   var puffCols=[0x67e8f9,0xa78bfa,0xe879f9,0x93c5fd,0x67e8f9,0xa78bfa];
   /* shared puff materials (colour x 3 opacity steps) instead of
@@ -2242,13 +2365,13 @@ var mistPuffs=[];  /* {spr,vx} drifting fog billows */
     var key=col+'/'+opStep;
     if(!puffMats[key])puffMats[key]=new THREE.SpriteMaterial({
       map:glowTex,color:col,transparent:true,
-      opacity:0.08+opStep*0.045,depthWrite:false});
+      opacity:0.10+opStep*0.055,depthWrite:false});
     return puffMats[key];
   }
-  for(var i=0;i<74;i++){
+  for(var i=0;i<36;i++){
     var sm=puffMat(puffCols[i%puffCols.length],i%3);
     var spr=new THREE.Sprite(sm);
-    var sx=42+Math.random()*46;
+    var sx=54+Math.random()*58;
     spr.scale.set(sx,sx*(0.24+Math.random()*0.1),1);
     spr.position.set((Math.random()*2-1)*300,
       -19+Math.random()*6.5,90-Math.random()*1070);
@@ -2427,18 +2550,26 @@ function updateSceneryCull(dt){
 }
 /* animated scenery registries (filled by the course builders) */
 var neonCars=null,neonHolo=null,neonStars=null,neonBeacons=null;
+var holoTmpM=new THREE.Matrix4(),holoTmpQ=new THREE.Quaternion(),
+    holoTmpE=new THREE.Euler(),holoTmpV=new THREE.Vector3(),
+    holoTmpS=new THREE.Vector3();
 var iceSnow=null,iceSparkle=null,iceMistSprites=[];
-var guideSmear=[]; /* neon floor light-track smear quads (merged) */
-var colliders=[];   /* {min,max,disabled,type,ref} */
-var blinkers=[];
-function addBox(cx,cy,cz,sx,sy,sz,mat,opts){
+var sentTmpA=new THREE.Vector3(),sentTmpB=new THREE.Vector3(),
+    sentTmpC=new THREE.Vector3();
+var tmpV1=new THREE.Vector3(),tmpV2=new THREE.Vector3(),
+    tmpV3=new THREE.Vector3(),tmpV4=new THREE.Vector3();
+var tmpPos={x:0,y:0,z:0},tmpPos2={x:0,y:0,z:0};
+var boxGeoCache={};
+function sharedBoxGeo(sx,sy,sz,opts){
   opts=opts||{};
-  var geo=new THREE.BoxGeometry(sx,sy,sz);
+  var key=sx+'/'+sy+'/'+sz+'/'+
+    (opts.uv?(opts.uv.length?opts.uv.join(','):opts.uv):'')+
+    '/'+(opts.uvOff||0);
+  var geo=boxGeoCache[key];
+  if(geo)return geo;
+  geo=new THREE.BoxGeometry(sx,sy,sz);
   var uv=geo.attributes.uv;
   if(opts.uv){
-    /* tile size in metres ([tileX,tileY] or one number): each face
-       repeats by its own world size, so facade windows and deck
-       seams are the same size on every building */
     var tx=opts.uv.length?opts.uv[0]:opts.uv;
     var ty=opts.uv.length?opts.uv[1]:opts.uv;
     var faces=[[sz,sy],[sz,sy],[sx,sz],[sx,sz],[sx,sy],[sx,sy]];
@@ -2449,8 +2580,101 @@ function addBox(cx,cy,cz,sx,sy,sz,mat,opts){
     }
   }else{
     var f=Math.max(sx,sy,sz)/5;
-    if(f>0.2)for(var i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*f,uv.getY(i)*f);
+    if(f>0.2)for(var i=0;i<uv.count;i++)
+      uv.setXY(i,uv.getX(i)*f,uv.getY(i)*f);
   }
+  boxGeoCache[key]=geo;
+  return geo;
+}
+var colliders=[];   /* {min,max,disabled,type,ref} */
+/* ---- spatial indexes (built once after all courses) ----
+   Colliders live in a per-course uniform grid (16m cells,
+   keyed by XZ AABB overlap); the ice centreline segments in
+   a 24m grid. Queries return candidates in ORIGINAL build
+   order (sorted by index), and every call site asks for a
+   radius/rect that is a superset of what its own tests can
+   accept -- so each loop sees exactly the colliders that
+   could affect it, in the same order as the old full scan,
+   and physics results are unchanged. The one bounded
+   exception is integrate(): its 14m neighbourhood is taken
+   at the substep start, so a pathological teleport deep
+   inside a huge box resolves its far-side neighbours next
+   substep instead of this one (normal movement per substep
+   is under 0.5m and push-outs are centimetres). */
+var colliderGrids={},iceSegGrid=null,gridStamp=0;
+function buildSpatialIndexes(){
+  colliderGrids={};
+  colliders.forEach(function(c,i){
+    c._idx=i;c._qstamp=0;
+    var grid=colliderGrids[c.level]||
+      (colliderGrids[c.level]={});
+    var x0=Math.floor(c.min.x/16),x1=Math.floor(c.max.x/16);
+    var z0=Math.floor(c.min.z/16),z1=Math.floor(c.max.z/16);
+    for(var gx=x0;gx<=x1;gx++)for(var gz=z0;gz<=z1;gz++){
+      var key=gx+','+gz;
+      (grid[key]||(grid[key]=[])).push(c);
+    }
+  });
+  iceSegGrid={};
+  iceRouteSegs.forEach(function(seg,i){
+    seg._idx=i;seg._qstamp=0;
+    var minX=Math.min(seg.a.x,seg.b.x),
+        maxX=Math.max(seg.a.x,seg.b.x);
+    var minZ=Math.min(seg.a.z,seg.b.z),
+        maxZ=Math.max(seg.a.z,seg.b.z);
+    var x0=Math.floor(minX/24),x1=Math.floor(maxX/24);
+    var z0=Math.floor(minZ/24),z1=Math.floor(maxZ/24);
+    for(var gx=x0;gx<=x1;gx++)for(var gz=z0;gz<=z1;gz++){
+      var key=gx+','+gz;
+      (iceSegGrid[key]||(iceSegGrid[key]=[])).push(seg);
+    }
+  });
+}
+function collidersInRect(minX,minZ,maxX,maxZ){
+  var grid=colliderGrids[currentLevel];
+  if(!grid)return colliders.slice();
+  var stamp=++gridStamp,out=[];
+  var x0=Math.floor(minX/16),x1=Math.floor(maxX/16);
+  var z0=Math.floor(minZ/16),z1=Math.floor(maxZ/16);
+  for(var gx=x0;gx<=x1;gx++)for(var gz=z0;gz<=z1;gz++){
+    var cell=grid[gx+','+gz];
+    if(!cell)continue;
+    for(var i=0;i<cell.length;i++){
+      var c=cell[i];
+      if(c._qstamp===stamp)continue;
+      c._qstamp=stamp;out.push(c);
+    }
+  }
+  out.sort(function(a,b){return a._idx-b._idx;});
+  return out;
+}
+function nearbyColliders(x,z,r){
+  return collidersInRect(x-r,z-r,x+r,z+r);
+}
+function iceSegsInRect(minX,minZ,maxX,maxZ){
+  if(!iceSegGrid)return iceRouteSegs.slice();
+  var stamp=++gridStamp,out=[];
+  var x0=Math.floor(minX/24),x1=Math.floor(maxX/24);
+  var z0=Math.floor(minZ/24),z1=Math.floor(maxZ/24);
+  for(var gx=x0;gx<=x1;gx++)for(var gz=z0;gz<=z1;gz++){
+    var cell=iceSegGrid[gx+','+gz];
+    if(!cell)continue;
+    for(var i=0;i<cell.length;i++){
+      var seg=cell[i];
+      if(seg._qstamp===stamp)continue;
+      seg._qstamp=stamp;out.push(seg);
+    }
+  }
+  out.sort(function(a,b){return a._idx-b._idx;});
+  return out;
+}
+var blinkers=[];
+function addBox(cx,cy,cz,sx,sy,sz,mat,opts){
+  opts=opts||{};
+  /* shared geometry: uv tile size in metres ([tileX,tileY]
+     or one number) is baked per size, so facade windows and
+     deck seams stay the same size on every building */
+  var geo=sharedBoxGeo(sx,sy,sz,opts);
   var mesh=new THREE.Mesh(geo,mat);
   mesh.position.set(cx,cy,cz);
   if(opts.ry)mesh.rotation.y=opts.ry;
@@ -2462,8 +2686,9 @@ function addBox(cx,cy,cz,sx,sy,sz,mat,opts){
   if(opts.halo&&mat&&mat.userData&&mat.userData.isGlow){
     var dims=[sx,sy,sz].slice().sort(function(a,b){return a-b;});
     if(dims[0]<0.35&&dims[1]<1.6&&dims[2]>1.1){
-      var halo=new THREE.Mesh(new THREE.BoxGeometry(
-        sx+(sx<0.35?0.2:0.04),sy+(sy<0.35?0.2:0.04),sz+(sz<0.35?0.2:0.04)),
+      var halo=new THREE.Mesh(sharedBoxGeo(
+        sx+(sx<0.35?0.2:0.04),sy+(sy<0.35?0.2:0.04),
+        sz+(sz<0.35?0.2:0.04),null),
         haloMatFor(mat));
       halo.position.copy(mesh.position);
       halo.rotation.copy(mesh.rotation);
@@ -2550,19 +2775,9 @@ function guideStrips(cx,yTop,z0,z1,half,mat){
     addBox(cx+dx,yTop+0.03,cz,0.15,0.05,len,MAT.pinkGlow,
       {collide:false,receive:false,halo:true});
   });
-  /* fake floor reflection: a wide, faint additive smear under
-     each light track, like neon bleeding across a polished deck.
-     All smears merge into one mesh after the course is built;
-     the quads sit 1.5cm over the deck, clear of the strip boxes
-     (no coplanar faces), and carry no collider. */
-  var outerCol=mat===MAT.violetGlow?[0.05,0.035,0.12]:[0.012,0.075,0.105];
-  [-half,half].forEach(function(dx){
-    pushBox(guideSmear,cx+dx,yTop+0.015,cz,1.05,0.012,len,outerCol);
-  });
-  [-half*0.48,half*0.48].forEach(function(dx){
-    pushBox(guideSmear,cx+dx,yTop+0.015,cz,0.8,0.012,len,
-      [0.09,0.018,0.07]);
-  });
+  /* No fake floor-reflection smear under the tracks: the wide
+     hard-edged additive quads read as dark tyre-mark stripes
+     across the deck. The glow strips + halos carry the look. */
 }
 /* rooftop prop (AC unit / vent block) with a neon cap */
 function roofProp(x,yTop,z,sx,sy,sz,trimMat){
@@ -2975,7 +3190,7 @@ var floaters=[];
       glowCol(0x1c3a6e,1.5));
   mergeParts(streetParts,mergedAddMat,neonEnv);
   (function(){
-    var N=260,pos=new Float32Array(N*3),col=new Float32Array(N*3);
+    var N=130,pos=new Float32Array(N*3),col=new Float32Array(N*3);
     var lanes=[],speeds=[];
     var laneDef=[{x:-34,dir:-1,cols:[[0.55,0.95,1],[1,1,1]]},
       {x:34,dir:1,cols:[[1,0.35,0.75],[1,0.75,0.3]]},
@@ -2994,7 +3209,7 @@ var floaters=[];
     g.setAttribute('position',new THREE.BufferAttribute(pos,3));
     g.setAttribute('color',new THREE.BufferAttribute(col,3));
     var pts=new THREE.Points(g,new THREE.PointsMaterial({
-      size:1.15,map:glowTex,vertexColors:true,transparent:true,
+      size:1.35,map:glowTex,vertexColors:true,transparent:true,
       opacity:0.95,depthWrite:false,blending:THREE.AdditiveBlending}));
     pts.frustumCulled=false;neonEnv.add(pts);
     neonCars={pos:pos,speeds:speeds,geo:g};
@@ -3055,7 +3270,7 @@ var floaters=[];
   /* light dust hanging in the route corridor, biased to the
      edges so the centre of the frame stays clean */
   (function(){
-    var N=520,pos=new Float32Array(N*3),col=new Float32Array(N*3);
+    var N=260,pos=new Float32Array(N*3),col=new Float32Array(N*3);
     var cols=[[0.5,0.9,1],[0.75,0.65,1],[1,0.6,0.9],[0.65,0.95,1]];
     for(var di2=0;di2<N;di2++){
       var sd3=rng()<0.5?-1:1;
@@ -3069,8 +3284,8 @@ var floaters=[];
     g.setAttribute('position',new THREE.BufferAttribute(pos,3));
     g.setAttribute('color',new THREE.BufferAttribute(col,3));
     var pts=new THREE.Points(g,new THREE.PointsMaterial({
-      size:0.16,map:glowTex,vertexColors:true,transparent:true,
-      opacity:0.75,depthWrite:false,blending:THREE.AdditiveBlending}));
+      size:0.20,map:glowTex,vertexColors:true,transparent:true,
+      opacity:0.8,depthWrite:false,blending:THREE.AdditiveBlending}));
     pts.frustumCulled=false;neonEnv.add(pts);
   })();
   /* finalize merged buckets + instanced roof gear */
@@ -3112,6 +3327,7 @@ var floaters=[];
 
 /* ================= Level ================= */
 var energyDecals=[];  /* flat blue wall decals: visual only, no collider, no interaction */
+var energyDecalMats=[],energyDecalCache={};
 function wallDecal(faceX,cy,cz,height,len,mat,side){
   /* a zero-thickness plane flush with the wall face, like wallpaper:
      only a 3cm offset to avoid z-fighting, no relief, no collision */
@@ -3131,14 +3347,20 @@ function energyDecal(faceX,cy,cz,sy,sz,color){
   var src=color==='violet'?texEnergyViolet:
           color==='magenta'?texEnergyMagenta:
           color==='white'?texEnergyWhite:texEnergyCyan;
-  var tex=src.clone();
-  tex.needsUpdate=true;
   var n=Math.max(2,Math.round(sz/7));
-  tex.repeat.set(side>0?-n:n,1);
-  var mat=new THREE.MeshStandardMaterial({map:tex,emissive:0xffffff,
-    emissiveMap:tex,emissiveIntensity:color==='white'?0.45:0.9,roughness:0.4,
-    transparent:color==='white',
-    polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+  var cacheKey=color+'/'+n+'/'+side;
+  var mat=energyDecalCache[cacheKey];
+  if(!mat){
+    var tex=src.clone();
+    tex.needsUpdate=true;
+    tex.repeat.set(side>0?-n:n,1);
+    mat=new THREE.MeshStandardMaterial({map:tex,emissive:0xffffff,
+      emissiveMap:tex,emissiveIntensity:color==='white'?0.45:0.9,roughness:0.4,
+      transparent:color==='white',
+      polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+    energyDecalCache[cacheKey]=mat;
+    energyDecalMats.push(mat);
+  }
   var mesh=wallDecal(faceX,cy,cz,sy,sz,mat,side);
   energyDecals.push(mesh);
   return mesh;
@@ -3332,7 +3554,7 @@ function core(x,y,z){
   var gem=new THREE.Mesh(new THREE.OctahedronGeometry(0.42),
     new THREE.MeshStandardMaterial({color:0xfde047,emissive:0xeab308,
       emissiveIntensity:1.35,roughness:0.2,metalness:0.2,flatShading:true}));
-  gem.castShadow=true;grp.add(gem);
+  grp.add(gem);
   var ring=new THREE.Mesh(new THREE.TorusGeometry(0.62,0.045,8,28),
     new THREE.MeshBasicMaterial({color:0xfef08a}));
   ring.rotation.x=Math.PI/2.4;grp.add(ring);
@@ -3373,7 +3595,7 @@ function energyBarrier(cx,floorY,z,width,opts){
   var grp=new THREE.Group();levelGroups[buildLevel].add(grp);
   function part(sx,sy,sz,mat,x,y,zz){
     var m=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat);
-    m.position.set(x,y,zz);m.castShadow=true;m.receiveShadow=true;
+    m.position.set(x,y,zz);m.receiveShadow=true;
     grp.add(m);return m;
   }
   [-1,1].forEach(function(sd){
@@ -3442,7 +3664,7 @@ function sentinel(x,y,z,patrolAxis,patrolRange,opts){
     {color:0x93c5fd,emissive:0x2563eb,emissiveIntensity:0.95,
      roughness:0.3,flatShading:true});
   var core=new THREE.Mesh(new THREE.OctahedronGeometry(0.52),coreMat);
-  core.castShadow=true;grp.add(core);
+  grp.add(core);
   var inner=new THREE.Mesh(new THREE.SphereGeometry(0.2,16,12),
     new THREE.MeshBasicMaterial({color:still?0xffe4e6:0xe0f2fe}));
   grp.add(inner);
@@ -3492,7 +3714,7 @@ function sentinel(x,y,z,patrolAxis,patrolRange,opts){
     var base=new THREE.Mesh(new THREE.CylinderGeometry(0.62,0.7,0.12,24),
       MAT.paleGray);
     base.position.set(0,-standH+0.06,0);
-    base.castShadow=true;base.receiveShadow=true;grp.add(base);
+    base.receiveShadow=true;grp.add(base);
     var collar=new THREE.Mesh(new THREE.CylinderGeometry(0.2,0.2,0.14,16),
       MAT.magentaGlow);
     collar.position.set(0,-standH+0.19,0);grp.add(collar);
@@ -3500,7 +3722,7 @@ function sentinel(x,y,z,patrolAxis,patrolRange,opts){
     var pole=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,poleH,12),
       MAT.steel);
     pole.position.set(0,-standH+0.12+poleH/2,0);
-    pole.castShadow=true;grp.add(pole);
+    grp.add(pole);
   }
   /* execution lock mark (patrol only; still sentinels never lock) */
   var lockMark=null;
@@ -3542,7 +3764,7 @@ function practiceTarget(x,y,z){
   var core=new THREE.Mesh(new THREE.OctahedronGeometry(0.34),
     new THREE.MeshStandardMaterial({color:0x67e8f9,emissive:0x0891b2,
       emissiveIntensity:1.1,roughness:0.25,flatShading:true}));
-  core.castShadow=true;grp.add(core);
+  grp.add(core);
   var ring=new THREE.Mesh(new THREE.TorusGeometry(0.68,0.05,10,36),
     MAT.cyanGlow);
   grp.add(ring);
@@ -3809,9 +4031,7 @@ guideStrips(0,6.4,-810,-824,5,MAT.violetGlow);
    finish trigger moved with it, otherwise unchanged. */
 makeFinishBanner('neon',0,13.4,-815.4,24,3,0.72);
 levelData.neon.finishPos=new THREE.Vector3(0,6.4,-816);
-/* merged floor-reflection smears under every guide strip */
-var smearMesh=mergeParts(guideSmear,mergedAddMat,levelGroups.neon);
-smearMesh.renderOrder=2;
+levelData.neon.finishHalfW=12; /* finish rooftop is 24 wide */
 /* batch the static neon line-work: every top-level glow trim /
    guide strip / corner line / halo copy / dark structure box
    merges by material into z-segments. Colliders are AABBs and
@@ -3827,15 +4047,18 @@ smearMesh.renderOrder=2;
     if(!child.isMesh||child.userData.noCull)return;
     if(!child.geometry||child.geometry.type!=='BoxGeometry')return;
     if(mergeMats.indexOf(child.material)<0)return;
-    var key=child.material.uuid;
+    /* bucket by material AND shadow flags: previously one
+       casting part made its whole 280m segment a shadow
+       caster */
+    var key=child.material.uuid+'/'+(child.castShadow?1:0)+
+      '/'+(child.receiveShadow?1:0);
     if(!buckets[key])buckets[key]={mat:child.material,parts:[],
-      cast:false,receive:false,order:child.renderOrder};
+      cast:!!child.castShadow,receive:!!child.receiveShadow,
+      order:child.renderOrder};
     var b=buckets[key];
     b.parts.push({geo:child.geometry,
       x:child.position.x,y:child.position.y,z:child.position.z,
       rx:child.rotation.x,ry:child.rotation.y,rz:child.rotation.z});
-    if(child.castShadow)b.cast=true;
-    if(child.receiveShadow)b.receive=true;
     levelGroups.neon.remove(child);
   });
   Object.keys(buckets).forEach(function(key){
@@ -3851,7 +4074,9 @@ smearMesh.renderOrder=2;
       mesh.renderOrder=b.order;
       registerCull(mesh,430);
     });
-    b.parts.forEach(function(p){p.geo.dispose();});
+    /* source geometries may be shared via the box cache and
+       were never uploaded (merge runs before first render),
+       so there is nothing to dispose */
   });
 })();
 /* distance-cull the static course geometry: every plain mesh in
@@ -4126,6 +4351,7 @@ buildLevel='tutorial';
     {palette:[0xffffff,0x38bdf8],brightness:1.05,
      haloColor:0x7dd3fc,haloOpacity:0.28});
   levelData.tutorial.finishPos=new THREE.Vector3(0,0,-386);
+  levelData.tutorial.finishHalfW=11; /* finish platform is 22 wide */
   /* completion subtitle centred ABOVE the strip, in front of
      it and drawn after it: strip top is y 8.6 (+0.12 bob),
      subtitle plane (12m wide, 3.75m tall) bottom is y 9.02
@@ -4136,6 +4362,65 @@ buildLevel='tutorial';
   floatingSubtitle(0,10.9,-381,'教學完成',
     '前方就是霓虹飛越線，準備好了嗎？',12,
     {fade:true,renderOrder:6});
+})();
+/* batch + distance-cull the tutorial's static geometry
+   (platforms, walls, trims, halos, floating blocks merge by
+   material/shadow flags into z-segments; gameplay groups
+   cull guarded by their alive state; the sky, grid floor
+   and fading subtitles are never toggled). Colliders are
+   AABBs and do not reference these meshes. */
+(function(){
+  var mergeMats=[MAT.whiteDeck,MAT.paleGray,MAT.whiteSolid,
+    MAT.paleBlue,MAT.cyanGlow];
+  Object.keys(haloMats).forEach(function(k){
+    mergeMats.push(haloMats[k]);});
+  var buckets={};
+  levelGroups.tutorial.children.slice().forEach(function(child){
+    if(!child.isMesh||child.userData.noCull)return;
+    if(!child.geometry||child.geometry.type!=='BoxGeometry')return;
+    if(mergeMats.indexOf(child.material)<0)return;
+    var key=child.material.uuid+'/'+(child.castShadow?1:0)+
+      '/'+(child.receiveShadow?1:0);
+    if(!buckets[key])buckets[key]={mat:child.material,parts:[],
+      cast:!!child.castShadow,receive:!!child.receiveShadow,
+      order:child.renderOrder};
+    buckets[key].parts.push({geo:child.geometry,
+      x:child.position.x,y:child.position.y,z:child.position.z,
+      rx:child.rotation.x,ry:child.rotation.y,rz:child.rotation.z});
+    levelGroups.tutorial.remove(child);
+  });
+  Object.keys(buckets).forEach(function(key){
+    var b=buckets[key],segs={};
+    b.parts.forEach(function(pt){
+      var sk=Math.floor((pt.z+600)/140);
+      (segs[sk]||(segs[sk]=[])).push(pt);
+    });
+    Object.keys(segs).forEach(function(sk){
+      var mesh=mergeParts(segs[sk],b.mat,levelGroups.tutorial);
+      mesh.castShadow=b.cast;mesh.receiveShadow=b.receive;
+      mesh.renderOrder=b.order;
+      registerCull(mesh,400);
+    });
+  });
+  levelGroups.tutorial.children.forEach(function(child){
+    if(child.isMesh&&!child.userData.cullReg&&
+       !child.userData.noCull&&
+       child.geometry.type!=='SphereGeometry'&&
+       child.geometry.type!=='PlaneGeometry')
+      registerCull(child,400);
+  });
+  if(levelData.tutorial.finishBanner)
+    registerCull(levelData.tutorial.finishBanner,400);
+  levelData.tutorial.checkpoints.forEach(function(cp){
+    registerCull(cp.grp,400);});
+  levelData.tutorial.cores.forEach(function(c){
+    registerCull(c.grp,400,function(){return !c.taken;});});
+  levelData.tutorial.barriers.forEach(function(b){
+    registerCull(b.grp,400,function(){return !b.broken;});});
+  levelData.tutorial.sentinels.forEach(function(d){
+    registerCull(d.grp,400,function(){return d.alive;});});
+  levelData.tutorial.practiceTargets.forEach(function(pt){
+    registerCull(pt.grp,400,function(){return pt.alive;});});
 })();
 
 /* ================= Ice course: 冰原疾滑 =================
@@ -4306,10 +4591,11 @@ buildLevel='ice';
     }
   });
 
-  var iceMat=new THREE.MeshPhysicalMaterial({map:iceTex,
+  /* standard material (was physical+clearcoat): roughness a
+     touch lower keeps the wet-ice sheen on the cheaper path */
+  var iceMat=new THREE.MeshStandardMaterial({map:iceTex,
     emissive:0xd8f2fd,emissiveMap:iceTex,emissiveIntensity:0.14,
-    roughness:0.32,metalness:0.02,clearcoat:0.5,
-    clearcoatRoughness:0.32,vertexColors:true,
+    roughness:0.28,metalness:0.02,vertexColors:true,
     side:THREE.DoubleSide});
   var snowRibbonMat=new THREE.MeshStandardMaterial({map:snowTex,
     emissive:0xeef8ff,emissiveMap:snowTex,emissiveIntensity:0.10,
@@ -4322,23 +4608,20 @@ buildLevel='ice';
   var snowPlatMat=new THREE.MeshStandardMaterial({map:snowTex,
     emissive:0xeef8ff,emissiveMap:snowTex,emissiveIntensity:0.10,
     roughness:0.58,metalness:0.01});
-  var icePlatMat=new THREE.MeshPhysicalMaterial({map:iceTex,
+  var icePlatMat=new THREE.MeshStandardMaterial({map:iceTex,
     emissive:0xd8f2fd,emissiveMap:iceTex,emissiveIntensity:0.14,
-    roughness:0.32,metalness:0.02,clearcoat:0.5,
-    clearcoatRoughness:0.32});
-  var wallMat=new THREE.MeshPhysicalMaterial({map:wallTex,
+    roughness:0.28,metalness:0.02,});
+  var wallMat=new THREE.MeshStandardMaterial({map:wallTex,
     emissive:0xd6f2fd,emissiveMap:wallTex,emissiveIntensity:0.18,
-    roughness:0.32,metalness:0.02,clearcoat:0.45,
-    clearcoatRoughness:0.34,vertexColors:true,
+    roughness:0.28,metalness:0.02,vertexColors:true,
     side:THREE.DoubleSide});
   var caveMat=new THREE.MeshStandardMaterial({map:caveTex,
     emissive:0x9fd8ef,emissiveMap:caveTex,emissiveIntensity:0.34,
     roughness:0.3,metalness:0.02,vertexColors:true,
     side:THREE.DoubleSide});
-  var rimIceMat=new THREE.MeshPhysicalMaterial({color:0xd8f4ff,
+  var rimIceMat=new THREE.MeshStandardMaterial({color:0xd8f4ff,
     emissive:0x7ccbe8,emissiveIntensity:0.28,
-    roughness:0.26,metalness:0.02,clearcoat:0.55,
-    clearcoatRoughness:0.32});
+    roughness:0.22,metalness:0.02,});
   var crystalMat=new THREE.MeshStandardMaterial({color:0xa5e8ff,
     emissive:0x0ea5e9,emissiveIntensity:0.6,
     roughness:0.16,metalness:0.1,flatShading:true});
@@ -4735,9 +5018,9 @@ buildLevel='ice';
      camera plane are untouched. Rows are interpolated every
      ~1.15m so the wave ridge reads smooth-faceted, not aliased
      to the 2.2m centreline samples. ---- */
-  var capMat=new THREE.MeshPhysicalMaterial({color:0xcfeeff,
+  var capMat=new THREE.MeshStandardMaterial({color:0xcfeeff,
     emissive:0x5db9e8,emissiveIntensity:0.22,roughness:0.18,
-    metalness:0.02,clearcoat:0.5,clearcoatRoughness:0.3,
+    metalness:0.02,
     flatShading:true,transparent:true,opacity:0.88,
     vertexColors:true,side:THREE.DoubleSide,
     polygonOffset:true,polygonOffsetFactor:-1,
@@ -4853,10 +5136,9 @@ buildLevel='ice';
      it (blades bite immediately), the ice side cut into
      strips that follow the taper so no invisible floor hangs
      past the deck edge. */
-  var startDeckMat=new THREE.MeshPhysicalMaterial({map:snowTex,
+  var startDeckMat=new THREE.MeshStandardMaterial({map:snowTex,
     emissive:0xeaf6ff,emissiveMap:snowTex,emissiveIntensity:0.12,
-    roughness:0.38,metalness:0.02,clearcoat:0.45,
-    clearcoatRoughness:0.34,vertexColors:true,
+    roughness:0.38,metalness:0.02,vertexColors:true,
     side:THREE.DoubleSide});
   function startDeckWidth(z){
     return lerp(26,18,smooth01(clamp((-16-z)/8,0,1)));
@@ -4935,7 +5217,7 @@ buildLevel='ice';
     skate.position.set(sd*0.55,0.12,0);
     skate.rotation.z=-sd*0.16;skate.rotation.y=sd*0.22;
     var boot=new THREE.Mesh(roundedBox(0.27,0.4,0.68,0.08),bootMat);
-    boot.position.y=0.3;boot.castShadow=true;skate.add(boot);
+    boot.position.y=0.3;skate.add(boot);
     var cuff=new THREE.Mesh(roundedBox(0.29,0.27,0.4,0.07),bootMat);
     cuff.position.set(0,0.62,0.1);skate.add(cuff);
     /* oversized bright blade: the equipment reads at speed */
@@ -4957,8 +5239,9 @@ buildLevel='ice';
     map:glowTex,color:0x38bdf8,transparent:true,opacity:0.55,
     depthWrite:false,blending:THREE.AdditiveBlending}));
   pickupHalo.scale.set(6.2,6.2,1);pickupGrp.add(pickupHalo);
-  var pickupLight=new THREE.PointLight(0x38bdf8,1.1,13);
-  pickupGrp.add(pickupLight);
+  /* no point light here: the emissive boots + halo sprite
+     carry the pickup glow, and every point light taxes
+     every fragment on the course */
   icePickup={grp:pickupGrp,pos:new THREE.Vector3(0,3.05,-14),
     taken:false};
   floatingSubtitle(8.6,5.7,-14,'冰刀裝備',
@@ -5046,6 +5329,7 @@ buildLevel='ice';
     palette:[0xffffff,0x38bdf8,0x67e8f9],brightness:1.15,
     haloColor:0x7dd3fc,haloOpacity:0.3});
   levelData.ice.finishPos=new THREE.Vector3(finX,finY,finZ+18);
+  levelData.ice.finishHalfW=12; /* finish platform is 24 wide */
   floatingSubtitle(finX,finY+10.5,finZ+10,'冰原終點',
     '斜坡極限跳 · 飛越缺口抵達終點',12,{fade:true});
 
@@ -5318,7 +5602,7 @@ buildLevel='ice';
   grp.add(chunkMesh);
   /* animated sun sparkle on the sea surface */
   (function(){
-    var N=750,pos=new Float32Array(N*3),col=new Float32Array(N*3);
+    var N=375,pos=new Float32Array(N*3),col=new Float32Array(N*3);
     var placed=0,tries=0;
     while(placed<N&&tries<N*4){
       tries++;
@@ -5335,7 +5619,7 @@ buildLevel='ice';
       new THREE.BufferAttribute(pos.slice(0,placed*3),3));
     g.setAttribute('color',
       new THREE.BufferAttribute(col.slice(0,placed*3),3));
-    iceSparkle=new THREE.PointsMaterial({size:0.42,map:glowTex,
+    iceSparkle=new THREE.PointsMaterial({size:0.52,map:glowTex,
       vertexColors:true,transparent:true,opacity:0.5,
       depthWrite:false,blending:THREE.AdditiveBlending});
     var pts=new THREE.Points(g,iceSparkle);
@@ -5344,7 +5628,7 @@ buildLevel='ice';
   /* fine falling snow over the whole course (small, sparse,
      slow -- atmosphere at the edges, never a whiteout) */
   (function(){
-    var N=950,pos=new Float32Array(N*3),speeds=[];
+    var N=475,pos=new Float32Array(N*3),speeds=[];
     for(var ni=0;ni<N;ni++){
       var sm2=sampleAtS(rng()*cur.s);
       var lat2=(rng()*2-1)*46;
@@ -5356,8 +5640,8 @@ buildLevel='ice';
     var g=new THREE.BufferGeometry();
     g.setAttribute('position',new THREE.BufferAttribute(pos,3));
     var pts=new THREE.Points(g,new THREE.PointsMaterial({
-      size:0.17,map:glowTex,color:0xffffff,transparent:true,
-      opacity:0.72,depthWrite:false}));
+      size:0.21,map:glowTex,color:0xffffff,transparent:true,
+      opacity:0.78,depthWrite:false}));
     pts.frustumCulled=false;grp.add(pts);
     iceSnow={pos:pos,speeds:speeds,geo:g};
   })();
@@ -5480,7 +5764,8 @@ buildLevel='ice';
     m4.compose(vPos,quat,vScl);
     spikeMesh.setMatrixAt(i,m4);
   });
-  spikeMesh.castShadow=true;
+  /* crystals receive only: instanced casters were a big
+     shadow-pass draw for sliver shadows */
   grp.add(spikeMesh);
   /* snow mounds / drifts on the start + finish platforms,
      merged into one mesh. Every mound sits fully on its
@@ -5506,9 +5791,9 @@ buildLevel='ice';
      at the pillar feet. Scenery only -- no collider, and it
      stands past the banner so the landing line is untouched. */
   (function(){
-    var archMat=new THREE.MeshPhysicalMaterial({color:0xcdf1ff,
+    var archMat=new THREE.MeshStandardMaterial({color:0xcdf1ff,
       emissive:0x6fc7e8,emissiveIntensity:0.34,roughness:0.22,
-      metalness:0.02,clearcoat:0.55,clearcoatRoughness:0.3,
+      metalness:0.02,
       flatShading:true});
     var archParts=[];
     [-1,1].forEach(function(sd5){
@@ -5538,7 +5823,7 @@ buildLevel='ice';
     var ring=new THREE.Mesh(
       new THREE.TorusGeometry(9.6,0.55,10,44,Math.PI),archMat);
     ring.position.set(finX,finY+12.1,finZ+6);
-    ring.castShadow=true;
+    /* finish arch ring: receive-only */
     grp.add(ring);
     registerCull(ring,780);
     /* small crystal teeth along the arch crown */
@@ -5691,9 +5976,9 @@ buildLevel='ice';
     floaters.push({obj:fogSpr,baseY:fsm.y+2.3,
       phase:rng()*6.28,spin:0});
   }
-  [sCave+22,sCave+68,sCave+112].forEach(function(ls){
+  [sCave+34,sCave+100].forEach(function(ls){
     var lsm=sampleAtS(ls);
-    var caveLight=new THREE.PointLight(0x8fdcf5,1.4,52);
+    var caveLight=new THREE.PointLight(0x8fdcf5,1.6,68);
     caveLight.position.set(lsm.x,lsm.y+6.0,lsm.z);
     grp.add(caveLight);
   });
@@ -5724,10 +6009,9 @@ buildLevel='ice';
   }
   var icicleMesh=new THREE.InstancedMesh(
     new THREE.ConeGeometry(1,1,7),
-    new THREE.MeshPhysicalMaterial({color:0xe2f6ff,
+    new THREE.MeshStandardMaterial({color:0xe2f6ff,
       emissive:0x7ccbe8,emissiveIntensity:0.3,
-      roughness:0.2,metalness:0.02,clearcoat:0.5,
-      clearcoatRoughness:0.3}),icicleSpots.length);
+      roughness:0.2,metalness:0.02,}),icicleSpots.length);
   icicleSpots.forEach(function(ic,i){
     eul.set(Math.PI,0,0);quat.setFromEuler(eul);
     vPos.set(ic.x,ic.y-ic.len/2,ic.z);
@@ -5736,10 +6020,9 @@ buildLevel='ice';
     icicleMesh.setMatrixAt(i,m4);
   });
   grp.add(icicleMesh);
-  var lumpMat=new THREE.MeshPhysicalMaterial({color:0x9fd8f0,
+  var lumpMat=new THREE.MeshStandardMaterial({color:0x9fd8f0,
     emissive:0x5fb6dd,emissiveIntensity:0.32,
-    roughness:0.3,metalness:0.02,clearcoat:0.45,
-    clearcoatRoughness:0.35,flatShading:true});
+    roughness:0.3,metalness:0.02,flatShading:true});
   /* wall-base ice lumps: same look, one merged mesh instead of
      dozens of individual icosahedra, and more of them. Lumps
      keep clear of the penguin pads (s offsets + side below,
@@ -5766,7 +6049,7 @@ buildLevel='ice';
       sx:lr,sy:lr*(0.8+rng()*1.05),sz:lr});
   }
   var lumpMesh=mergeParts(lumpParts,lumpMat,grp);
-  lumpMesh.castShadow=true;lumpMesh.receiveShadow=true;
+  lumpMesh.receiveShadow=true;
   /* translucent ice curtains hanging from the arch sides:
      streaked gradient planes, merged into one draw, kept at
      the walls so the skating line and view centre stay clear.
@@ -5866,16 +6149,14 @@ buildLevel='ice';
      stay. Every pose is grounded: feet/body bottoms sit at
      y=0 in local space, belly-flop included, so no pose sinks
      into snow or clips a wall. ---- */
-  var penguinBlack=new THREE.MeshStandardMaterial({color:0x1d2a3d,
-    roughness:0.58,metalness:0.04,flatShading:true});
-  var penguinWhite=new THREE.MeshStandardMaterial({color:0xffffff,
-    roughness:0.62,metalness:0.01,flatShading:true});
-  var penguinOrange=new THREE.MeshStandardMaterial({color:0xf58a1f,
-    roughness:0.5,metalness:0.04,flatShading:true});
-  var penguinEye=new THREE.MeshStandardMaterial({color:0x0a1220,
-    roughness:0.18,metalness:0.1});
-  /* one penguin = four merged meshes (black / white / orange /
-     eye), same draw cost as before. Front is -z. The body is
+  /* one shared vertex-colour material for every penguin:
+     black / white / orange / eye ride in the vertex colours,
+     so each penguin is a single merged mesh / draw call */
+  var penguinMat=new THREE.MeshStandardMaterial({
+    vertexColors:true,roughness:0.58,metalness:0.03,
+    flatShading:true});
+  /* one penguin = one merged vertex-coloured mesh. Front
+     is -z. The body is
      an 8-segment lathe teardrop; the white belly is a partial
      lathe panel (front ~118 degrees, radius a hair proud of
      the black body) so the black/white boundary is one crisp
@@ -6010,15 +6291,18 @@ buildLevel='ice';
     var g2=new THREE.Group();
     g2.position.set(x,y,z);g2.rotation.y=faceY;
     g2.scale.setScalar(scale);
-    var bm=mergeParts(black,penguinBlack,g2);
+    var allParts=[];
+    [[black,0x1d2a3d],[white,0xffffff],[orange,0xf58a1f],
+     [eye,0x0a1220]].forEach(function(pair){
+      pair[0].forEach(function(pt){
+        pt.color=pair[1];allParts.push(pt);});
+    });
+    var bm=mergeParts(allParts,penguinMat,g2);
     bm.castShadow=true;
-    mergeParts(white,penguinWhite,g2);
-    mergeParts(orange,penguinOrange,g2);
-    mergeParts(eye,penguinEye,g2);
     grp.add(g2);
     icePenguins.push({grp:g2,baseY:y,faceY:faceY,
       phase:rng()*6.28,still:flop});
-    registerCull(g2,520);
+    registerCull(g2,340);
     return g2;
   }
   function penguinPad(px,py,pz,faceY,scale,pose){
@@ -6122,10 +6406,9 @@ buildLevel='ice';
       g.beginPath();g.arc(cx0,cy0,4.5,0,6.29);g.fill();
     }
   });
-  var iceWallMat=new THREE.MeshPhysicalMaterial({map:crackTex,
+  var iceWallMat=new THREE.MeshStandardMaterial({map:crackTex,
     emissive:0x9fd8f2,emissiveMap:crackTex,emissiveIntensity:0.34,
-    roughness:0.22,metalness:0.02,clearcoat:0.5,
-    clearcoatRoughness:0.3,transparent:true,opacity:0.88,
+    roughness:0.18,metalness:0.02,transparent:true,opacity:0.88,
     side:THREE.DoubleSide});
   function shatterWall(sPos,latCenter,width){
     var sm=sampleAtS(sPos);
@@ -6167,7 +6450,7 @@ buildLevel='ice';
         (rng()<0.5?-1:1)*(0.72+rng()*0.5));
       rub.scale.y=0.7+rng()*0.6;
       rub.rotation.set(rng()*3,rng()*3,rng()*3);
-      rub.castShadow=true;
+      /* rubble: no shadow casting */
       g2.add(rub);
     }
     grp.add(g2);
@@ -6185,12 +6468,12 @@ buildLevel='ice';
   /* ---- skate trail pool: TWO long thin ribbons, one from
      each ankle/blade, running back and slightly down along
      the leg line (stance +-0.19m, narrower than the shoe) ---- */
+  var trailGeoShared=new THREE.PlaneGeometry(0.085,3.6);
   for(var tr2=0;tr2<190;tr2++){
     var trMat=new THREE.MeshBasicMaterial({color:0xffffff,
       transparent:true,opacity:0,depthWrite:false,
       side:THREE.DoubleSide});
-    var trMesh=new THREE.Mesh(new THREE.PlaneGeometry(0.085,3.6),
-      trMat);
+    var trMesh=new THREE.Mesh(trailGeoShared,trMat);
     trMesh.rotation.order='YXZ';
     trMesh.rotation.x=-Math.PI/2+0.055; /* front tip at ankle, tail down to the ice */
     trMesh.renderOrder=2;
@@ -6217,7 +6500,7 @@ buildLevel='ice';
     function(){return !icePickup.taken;});
 })();
 buildLevel='neon';
-
+buildSpatialIndexes(); /* colliders + ice centreline grids */
 
 /* ================= Player character ================= */
 function roundedBox(w,h,d,r){
@@ -6380,7 +6663,7 @@ function foldBand(a0,a1,yFrom,yTo){
     function(a,u){return centre(u)+halfH(u);},
     function(a,u){return centre(u)-halfH(u);},
     function(a){return 1+0.03*Math.sin(2*a+0.7)+0.02*Math.cos(3*a-0.4);}),scarfMat);
-  m.castShadow=true;torso.add(m);return m;
+  torso.add(m);return m;
 }
 foldBand(2.05,4.25,0.662,0.6);    /* front: right-high to left-low */
 foldBand(-1.05,1.25,0.682,0.642); /* back: left-high into the knot */
@@ -6413,7 +6696,7 @@ for(var sci=0;sci<8;sci++){
   var segW=lerp(0.252,0.305,sci/7); /* root -> tip: slightly wider, flat end */
   /* plain evenly-glowing cloth: no centre line down the tail */
   var sm=new THREE.Mesh(roundedBox(segW,0.04,0.242,0.016),scarfMat);
-  sm.position.z=0.098;sm.castShadow=true;seg.add(sm);
+  sm.position.z=0.098;seg.add(sm);
   if(sci===1)addScarfGlow(seg,0,0,0.1,1.35,0.2);
   if(sci===3)addScarfGlow(seg,0,0,0.1,1.7,0.26);
   if(sci===6)addScarfGlow(seg,0,0,0.1,1.95,0.24);
@@ -6498,17 +6781,17 @@ function makeLeg(side){
     s.lineTo(-0.055,-0.0715);
     s.quadraticCurveTo(-0.085,-0.0715,-0.09,-0.068);
   },0.112,0.016,0.011),shoeMat);
-  sole.castShadow=true;ankle.add(sole);
+  ankle.add(sole);
   /* padded collar around the ankle opening */
   var collar=new THREE.Mesh(new THREE.TorusGeometry(0.072,0.026,10,24),shoeDetailMat);
   collar.position.set(0,0.085,0.02);
   collar.rotation.x=1.32;collar.scale.set(0.9,1.18,0.8);
-  collar.castShadow=true;ankle.add(collar);
+  ankle.add(collar);
   /* tongue leaning back against the front of the shin, its face
      clear of the shin silhouette so it reads from the side */
   var tongue=new THREE.Mesh(roundedBox(0.1,0.13,0.032,0.014),shoeDetailMat);
   tongue.position.set(0,0.078,-0.082);tongue.rotation.x=0.32;
-  tongue.castShadow=true;ankle.add(tongue);
+  ankle.add(tongue);
   /* three lace bars across the instep, following its slope */
   [[-0.062,0.062],[-0.1,0.048],[-0.138,0.034]].forEach(function(p){
     var lace=new THREE.Mesh(roundedBox(0.11,0.022,0.03,0.009),shoeDetailMat);
@@ -6582,7 +6865,7 @@ var armL=makeArm(-1),armR=makeArm(1),legL=makeLeg(-1),legR=makeLeg(1);
 var saber=new THREE.Group();armR.hand.add(saber);
 var hilt=new THREE.Mesh(new THREE.CylinderGeometry(0.042,0.048,0.34,18),
   stdMat(0x232b45,0.35,0.85));
-hilt.rotation.x=Math.PI/2;hilt.position.set(0,0,0.055);hilt.castShadow=true;saber.add(hilt);
+hilt.rotation.x=Math.PI/2;hilt.position.set(0,0,0.055);saber.add(hilt);
 [-0.055,0.085,0.205].forEach(function(z){
   var ringM=new THREE.Mesh(new THREE.TorusGeometry(0.052,0.012,8,20),MAT.steel);
   ringM.position.z=z;saber.add(ringM);
@@ -6752,21 +7035,36 @@ var saberTrail=new THREE.Mesh(saberTrailGeo,saberTrailMat);
 saberTrail.frustumCulled=false;saberTrail.renderOrder=6;
 scene.add(saberTrail);
 var trailSamples=[]; /* {root,tip (world),age,strength,breakBefore} */
+var trailSamplePool=[];
+function trailSample(root,tip,age,strength,breakBefore){
+  var sm=trailSamplePool.pop()||
+    {root:new THREE.Vector3(),tip:new THREE.Vector3(),
+     age:0,strength:0,breakBefore:false};
+  sm.root.copy(root);sm.tip.copy(tip);
+  sm.age=age;sm.strength=strength;sm.breakBefore=breakBefore;
+  return sm;
+}
 var trailPrevRoot=null,trailPrevTip=null;
+var trailRootTmp=new THREE.Vector3(),trailTipTmp=new THREE.Vector3();
+var trailRootPrev=new THREE.Vector3(),trailTipPrev=new THREE.Vector3();
+var trailWasDrawn=false;
 var trailEmitting=false,trailGap=1;
 function clearSaberTrail(){
-  trailSamples.length=0;trailPrevRoot=null;trailPrevTip=null;
-  trailEmitting=false;trailGap=1;
+  while(trailSamples.length)
+    trailSamplePool.push(trailSamples.pop());
+  trailPrevRoot=null;trailPrevTip=null;
+  trailEmitting=false;trailGap=1;trailWasDrawn=false;
   saberTrailGeo.setDrawRange(0,0);
 }
 function updateSaberTrail(dt,striking){
   var i,s,sample;
   for(i=trailSamples.length-1;i>=0;i--){
     trailSamples[i].age+=dt;
-    if(trailSamples[i].age>=TRAIL_LIFE)trailSamples.splice(i,1);
+    if(trailSamples[i].age>=TRAIL_LIFE)
+      trailSamplePool.push(trailSamples.splice(i,1)[0]);
   }
-  var root=saber.localToWorld(new THREE.Vector3(0,0,-0.19));
-  var tip=saber.localToWorld(new THREE.Vector3(0,0,-1.46));
+  var root=saber.localToWorld(trailRootTmp.set(0,0,-0.19));
+  var tip=saber.localToWorld(trailTipTmp.set(0,0,-1.46));
   var tipSpeed=(trailPrevTip&&dt>0)?tip.distanceTo(trailPrevTip)/dt:0;
   /* speed gate with hysteresis: starts once the blade is really
      travelling, keeps painting until it slows into the stop */
@@ -6779,8 +7077,8 @@ function updateSaberTrail(dt,striking){
     if(!last||trailGap>0.05||last.tip.distanceTo(trailPrevTip)>0.4){
       /* new strip: seed it at last frame's blade segment so the fan
          starts where the blade actually was, not a frame late */
-      trailSamples.push({root:trailPrevRoot.clone(),tip:trailPrevTip.clone(),
-        age:dt,strength:strength,breakBefore:true});
+      trailSamples.push(trailSample(trailPrevRoot,trailPrevTip,
+        dt,strength,true));
     }
     /* subdivide this frame's travel so sample spacing stays ~9cm
        however fast the cut or however low the frame rate */
@@ -6789,16 +7087,19 @@ function updateSaberTrail(dt,striking){
     var steps=clamp(Math.ceil(move/0.09),1,16);
     for(i=1;i<=steps;i++){
       var u=i/steps;
-      trailSamples.push({root:trailPrevRoot.clone().lerp(root,u),
-        tip:trailPrevTip.clone().lerp(tip,u),
-        age:(1-u)*dt,strength:strength,breakBefore:false});
+      var sm2=trailSample(trailPrevRoot,trailPrevTip,
+        (1-u)*dt,strength,false);
+      sm2.root.lerp(root,u);sm2.tip.lerp(tip,u);
+      trailSamples.push(sm2);
     }
-    while(trailSamples.length>TRAIL_MAX)trailSamples.shift();
+    while(trailSamples.length>TRAIL_MAX)
+      trailSamplePool.push(trailSamples.shift());
     trailEmitting=true;trailGap=0;
   }else{
     trailEmitting=false;trailGap+=dt;
   }
-  trailPrevRoot=root;trailPrevTip=tip;
+  trailRootPrev.copy(root);trailTipPrev.copy(tip);
+  trailPrevRoot=trailRootPrev;trailPrevTip=trailTipPrev;
   /* rebuild the ribbon: age fades the tail, the station profile
      softens root/tip edges, intensity whitens toward the blade */
   var count=trailSamples.length,idx=0;
@@ -6826,9 +7127,24 @@ function updateSaberTrail(dt,striking){
     }
   }
   saberTrailGeo.setDrawRange(0,idx);
-  saberTrailGeo.attributes.position.needsUpdate=true;
-  saberTrailGeo.attributes.color.needsUpdate=true;
-  saberTrailGeo.index.needsUpdate=true;
+  if(idx>0||trailWasDrawn){
+    /* partial upload: only the live ribbon range */
+    var posAttr=saberTrailGeo.attributes.position;
+    var colAttr=saberTrailGeo.attributes.color;
+    var idxAttr=saberTrailGeo.index;
+    if(posAttr.addUpdateRange){
+      posAttr.clearUpdateRanges();
+      posAttr.addUpdateRange(0,count*TRAIL_VERTS*3);
+      colAttr.clearUpdateRanges();
+      colAttr.addUpdateRange(0,count*TRAIL_VERTS*3);
+      idxAttr.clearUpdateRanges();
+      idxAttr.addUpdateRange(0,Math.max(idx,1));
+    }
+    posAttr.needsUpdate=true;
+    colAttr.needsUpdate=true;
+    idxAttr.needsUpdate=true;
+  }
+  trailWasDrawn=idx>0;
 }
 
 /* soft blob shadow */
@@ -6849,7 +7165,9 @@ var particlePts=new THREE.Points(pGeo,new THREE.PointsMaterial({map:glowTex,size
   blending:THREE.AdditiveBlending}));
 particlePts.frustumCulled=false;scene.add(particlePts);
 var tmpColor=new THREE.Color();
+var pActive=false,pColorDirty=false;
 function burst(x,y,z,hex,count,spread,up){
+  pActive=true;pColorDirty=true;
   tmpColor.setHex(hex);
   for(var i=0;i<count;i++){
     var idx=pHead;pHead=(pHead+1)%PMAX;
@@ -6863,6 +7181,7 @@ function burst(x,y,z,hex,count,spread,up){
    blades with sideways scatter and a short ballistic arc,
    white and pale cyan mixed. power scales the plume. */
 function sprayBurst(x,y,z,dirX,dirZ,count,power){
+  pActive=true;pColorDirty=true;
   var dl=Math.hypot(dirX,dirZ)||1;dirX/=dl;dirZ/=dl;
   for(var i=0;i<count;i++){
     var idx=pHead;pHead=(pHead+1)%PMAX;
@@ -6881,15 +7200,22 @@ function sprayBurst(x,y,z,dirX,dirZ,count,power){
   }
 }
 function updateParticles(dt){
+  if(!pActive)return; /* nothing alive: no scan, no upload */
+  var anyAlive=false;
   for(var i=0;i<PMAX;i++){
     if(pLife[i]<=0)continue;
     pLife[i]-=dt;
     if(pLife[i]<=0){pPos[i*3+1]=-60;continue;}
+    anyAlive=true;
     pVel[i].y-=6*dt;
     pPos[i*3]+=pVel[i].x*dt;pPos[i*3+1]+=pVel[i].y*dt;pPos[i*3+2]+=pVel[i].z*dt;
   }
   pGeo.attributes.position.needsUpdate=true;
-  pGeo.attributes.color.needsUpdate=true;
+  if(pColorDirty){
+    pColorDirty=false;
+    pGeo.attributes.color.needsUpdate=true;
+  }
+  if(!anyAlive)pActive=false; /* final upload above hid them */
 }
 /* speed streaks: kept in the screen-edge / corner bands so the centre
    of the frame stays clean and readable */
@@ -6915,14 +7241,14 @@ var streakMat=new THREE.LineBasicMaterial({color:0xa5f3fc,transparent:true,opaci
 var streakLines=new THREE.LineSegments(sGeo,streakMat);
 streakLines.frustumCulled=false;scene.add(streakLines);
 /* drifting dust */
-var DMAX=260,dPos=new Float32Array(DMAX*3);
+var DMAX=130,dPos=new Float32Array(DMAX*3);
 for(var di=0;di<DMAX;di++){
   dPos[di*3]=rand(-34,34);dPos[di*3+1]=rand(-2,36);dPos[di*3+2]=rand(16,-820);
 }
 var dGeo=new THREE.BufferGeometry();
 dGeo.setAttribute('position',new THREE.BufferAttribute(dPos,3));
 var dust=new THREE.Points(dGeo,new THREE.PointsMaterial({map:glowTex,color:0xa5f3fc,
-  size:0.1,transparent:true,opacity:0.3,depthWrite:false}));
+  size:0.13,transparent:true,opacity:0.34,depthWrite:false}));
 dust.frustumCulled=false;scene.add(dust);
 
 /* ================= Game state ================= */
@@ -6967,6 +7293,12 @@ var tutFinishReached=false; /* latched on the tutorial finish platform */
    next course always starts from a grounded stance. The ice
    finish keeps its immediate window (no course follows it). */
 var finishPending=false,finishPendingT=0,finishLandT=0;
+/* previous physics-substep position, for the swept finish-plane
+   crossing check (see afterMove): at full speed a substep moves
+   the runner ~0.3m, so a corner clip across the finish plane
+   could otherwise step from inside the trigger width to outside
+   it between two sampled positions */
+var finishPrevPos=new THREE.Vector3(),finishPrevValid=false;
 var camYaw=0,camPitch=0.3,camDist=7.6,fovCur=68,camSens=settings.camSens;
 /* one look feel everywhere: right-drag, Shift Lock captured and
    Shift Lock fallback all share these coefficients and pitch range */
@@ -6997,6 +7329,7 @@ function triggerSlowmo(strength){
 var el={hud:$('hud'),touchUI:$('touchUI'),menu:$('menu'),over:$('over'),pauseOv:$('pauseOv'),
   failOv:$('failOv'),
   objText:$('objText'),timer:$('timerVal'),cp:$('cpVal'),hearts:$('hearts'),core:$('coreVal'),
+  coreTotal:$('coreTotal'),
   speed:$('speedVal'),toast:$('toast'),hint:$('hint'),marker:$('marker'),
   markerDist:$('markerDist'),speedfx:$('speedfx'),flash:$('flash'),fade:$('fade'),
   warp:$('warp'),warpFlash:$('warpFlash'),warpRays:$('warpRays'),
@@ -7030,6 +7363,7 @@ function activateLevel(id){
   practiceTargets=levelData[id].practiceTargets;
   finishPos=levelData[id].finishPos;
   finishBanner=levelData[id].finishBanner;
+  finishHalfW=levelData[id].finishHalfW||5;
   colliders.forEach(function(c){
     c.disabled=(c.level!==id)||c.type==='barrier';
   });
@@ -7105,6 +7439,7 @@ function selectLevel(id){
   if(state!=='menu')return;
   AudioSys.init();AudioSys.click();
   activateLevel(id);
+  AudioSys.preloadMusic(id); /* decode picked + next, silent */
   resetRun();
   menuPreviewPose();
   updateCheckpointVisuals();
@@ -7113,6 +7448,7 @@ function resetRun(){
   hp=3;coreCount=0;sentinelKills=0;deaths=0;runTime=0;maxSpeedKmh=0;currentCp=0;
   tutFinishReached=false;
   finishPending=false;finishPendingT=0;finishLandT=0;
+  finishPrevValid=false;
   dead=false;deadTimer=0;shake=0;
   cores.forEach(function(c){c.taken=false;c.mag=false;c.magT=0;
     c.fly.copy(c.pos);c.grp.position.copy(c.pos);c.grp.visible=true;});
@@ -7129,6 +7465,7 @@ function resetRun(){
   iceUnlocked=false;skating=false;skateFast=false;skateLean=0;
   if(icePickup){icePickup.taken=false;icePickup.grp.visible=true;}
   iceTrails.forEach(function(tr){tr.life=0;tr.mesh.visible=false;});
+  iceTrailActive=0;
   /* tutorial: no lesson ring is pre-claimed -- 移動 is the
      flashing first target. Neon: the 起點 ring behind the
      spawn counts as reached and the next ring is the target. */
@@ -7150,6 +7487,7 @@ function respawnAt(cpIndex,silent,reason){
   else{P.pos.copy(cp.pos);P.pos.x+=cp.spawnDx||0;P.pos.z+=cp.spawnDz;
     if(cp.spawnY!=null)P.pos.y=cp.spawnY;}
   finishPending=false;finishPendingT=0;finishLandT=0;
+  finishPrevValid=false; /* teleport: no swept segment across it */
   P.vel.set(0,0,0);P.height=1.7;P.mode='normal';
   P.grounded=true;P.jumps=1;P.slideTime=0;P.pendingSlide=false;
   P.flipTime=0;
@@ -7180,6 +7518,7 @@ function respawnAt(cpIndex,silent,reason){
 }
 function startGame(levelId){
   if(state==='transition')return; /* warp owns the screen */
+  dynWarmup=1;
   AudioSys.init();AudioSys.click();
   activateLevel(levelId||selectedLevel);
   /* each course plays its own track (ice included); pause
@@ -7279,7 +7618,7 @@ function startWarp(targetId){
   warp.fromPlayer.copy(P.pos);warp.fromFacing=P.facing;
   state='transition';clearInputs();
   el.over.classList.add('hidden');el.touchUI.classList.remove('on');
-  el.hud.classList.remove('on');el.marker.style.display='none';
+  el.hud.classList.remove('on');markerShown=false;el.marker.style.display='none';
   hideHint();
   el.warpFlash.style.opacity='0';el.warpRays.style.opacity='0';
   el.warpRaysNeon.style.opacity='0';el.warpVig.style.opacity='0';
@@ -7383,7 +7722,7 @@ function updateWarp(dt){
   if(t>=warp.dur)finishWarp();
 }
 function finishWarp(){
-  warp.active=false;warp.speed=0;
+  warp.active=false;warp.speed=0;dynWarmup=1;
   /* exact spawn of the new course, zero velocity, normal
      camera: the run (and its timer) starts now, not during
      the warp */
@@ -7399,6 +7738,7 @@ function finishWarp(){
   el.warpFlash.style.opacity='0';el.warpRays.style.opacity='0';
   el.warpRaysNeon.style.opacity='0';el.warpVig.style.opacity='0';
   el.fade.style.opacity='0';el.speedfx.style.opacity='0';
+  updateStreaks.lastFx=0;
   state='playing';
   el.hud.classList.add('on');el.touchUI.classList.add('on');
   showToast(LEVEL_DEFS[warp.target].toast,warp.cfg.toastColor);
@@ -7427,7 +7767,7 @@ function toMenu(){
   el.failOv.classList.add('hidden');el.fade.style.opacity='0';
   el.menu.classList.remove('hidden');
   el.hud.classList.remove('on');el.touchUI.classList.remove('on');
-  el.marker.style.display='none';hideHint();
+  markerShown=false;el.marker.style.display='none';hideHint();
 }
 function pauseGame(on){
   if(on&&state==='playing'){state='paused';
@@ -7449,6 +7789,11 @@ function pauseGame(on){
   syncCursorClass();
 }
 function finishRun(){
+  /* settle exactly once: only a live run can finish, so a
+     second call in the same frame's remaining physics
+     substeps (or any later path) can never re-open the
+     window, re-duck the music or overwrite the best time */
+  if(state!=='playing')return;
   finishPending=false;finishPendingT=0;finishLandT=0;
   if(currentLevel!=='ice'){
     /* the window opens on a runner standing on the finish
@@ -7485,7 +7830,7 @@ function finishRun(){
   $('finalDeaths').textContent=deaths;
   $('finalSpeed').textContent=Math.round(maxSpeedKmh);
   el.over.classList.remove('hidden');el.touchUI.classList.remove('on');
-  el.marker.style.display='none';hideHint();
+  markerShown=false;el.marker.style.display='none';hideHint();
   for(var i=0;i<5;i++)
     burst(P.pos.x+rand(-3,3),P.pos.y+rand(2,5),P.pos.z+rand(-2,2),
       pick([0x22d3ee,0x22d3ee,0xa78bfa,0xe2e8f0]),26,3.4,4.5);
@@ -7504,7 +7849,7 @@ function failRun(){
   AudioSys.setSaberHum(false,0);AudioSys.setWind(0,false);
   el.fade.style.opacity='0';
   el.failOv.classList.remove('hidden');el.touchUI.classList.remove('on');
-  el.marker.style.display='none';hideHint();
+  markerShown=false;el.marker.style.display='none';hideHint();
   updateHUD(true);
 }
 function die(reason){
@@ -7550,11 +7895,19 @@ function damage(knock,keepMode){
 /* ================= HUD ================= */
 var lastHearts='',lastObj='';
 function updateHUD(force){
-  var hearts='';
-  for(var i=0;i<3;i++)hearts+='<span class="'+(i<hp?'':'off')+'">♥</span>';
-  if(force||hearts!==lastHearts){el.hearts.innerHTML=hearts;lastHearts=hearts;}
-  el.core.textContent=coreCount;
-  var ct=$('coreTotal');if(ct)ct.textContent=cores.length;
+  /* every DOM write below is gated on the displayed value
+     actually changing (this runs every frame while playing) */
+  if(force||hp!==updateHUD.lastHp){
+    updateHUD.lastHp=hp;
+    var hearts='';
+    for(var i=0;i<3;i++)hearts+='<span class="'+(i<hp?'':'off')+'">♥</span>';
+    if(hearts!==lastHearts){el.hearts.innerHTML=hearts;lastHearts=hearts;}
+  }
+  if(force||coreCount!==updateHUD.lastCore){
+    updateHUD.lastCore=coreCount;el.core.textContent=coreCount;}
+  if(force||cores.length!==updateHUD.lastCoreTotal){
+    updateHUD.lastCoreTotal=cores.length;
+    if(el.coreTotal)el.coreTotal.textContent=cores.length;}
   var kmh=Math.round(P.vel.length()*3.6);
   if(force||kmh!==updateHUD.lastKmh){updateHUD.lastKmh=kmh;
     el.speed.innerHTML=kmh+' <small>km/h</small>';}
@@ -7565,8 +7918,12 @@ function updateHUD(force){
      past the first (0/9 at lesson 1 ... 8/9 at lesson 9) and
      reaching the finish platform completes the count at 9/9,
      which is also when the objective switches to the finish */
-  if(currentLevel==='tutorial'&&currentCp>=checkpoints.length-1&&
-     P.pos.z<finishPos.z+15)tutFinishReached=true;
+  /* no checkpoint-progress condition: a wide line can pass
+     beside the last lesson ring, and reaching the finish
+     platform still completes the count (same rule as the
+     finish trigger itself) */
+  if(currentLevel==='tutorial'&&P.pos.z<finishPos.z+15)
+    tutFinishReached=true;
   var tutFinish=currentLevel==='tutorial'&&tutFinishReached;
   if(currentLevel==='tutorial'){
     /* objective names the lesson being practised right now */
@@ -7612,11 +7969,16 @@ function finePointer(){
 function shiftLockActive(){
   return camLock&&state==='playing'&&finePointer();
 }
+var cursorClassOn=null;
 function syncCursorClass(){
   /* cursor also stays hidden through the warp when Shift Lock
      is on, even though look input itself is locked then */
-  document.body.classList.toggle('shiftLockActive',
-    shiftLockActive()||(camLock&&state==='transition'&&finePointer()));
+  var on=shiftLockActive()||
+    (camLock&&state==='transition'&&finePointer());
+  if(on!==cursorClassOn){
+    cursorClassOn=on;
+    document.body.classList.toggle('shiftLockActive',on);
+  }
 }
 function showLockHint(){
   /* brief, once per enable, and never blocking: fallback turning
@@ -7786,16 +8148,36 @@ var iceCurveWallCol={min:{y:-5},max:{y:7},disabled:false,
   type:'solid',level:'ice',mesh:null,ref:null};
 function iceRouteQuery(x,z){
   if(!iceRouteSegs.length)return null;
-  var best=null,bd=Infinity;
-  for(var i=0;i<iceRouteSegs.length;i++){
-    var seg=iceRouteSegs[i],a=seg.a,b=seg.b;
-    var dx=b.x-a.x,dz=b.z-a.z;
-    var len2=dx*dx+dz*dz||0.0001;
-    var t=clamp(((x-a.x)*dx+(z-a.z)*dz)/len2,0,1);
-    var px=a.x+dx*t,pz=a.z+dz*t;
-    var ddx=x-px,ddz=z-pz,d2=ddx*ddx+ddz*ddz;
-    if(d2<bd){bd=d2;best={seg:seg,t:t,px:px,pz:pz,
-      dx:dx,dz:dz,len:Math.sqrt(len2)};}
+  /* exact nearest segment through the grid: search a square
+     of cells around the point; once the best distance is
+     inside the searched square's boundary, no segment
+     outside it can be nearer (its AABB never touched the
+     searched cells), so the result is identical to the old
+     full scan -- same tie-breaking (build order, strict <).
+     Near the route one 24m ring always suffices; far-away
+     queries expand. */
+  var best=null,bd=Infinity,radius=24;
+  while(true){
+    var cand=iceSegsInRect(x-radius,z-radius,x+radius,z+radius);
+    for(var i=0;i<cand.length;i++){
+      var seg=cand[i],a=seg.a,b=seg.b;
+      var dx=b.x-a.x,dz=b.z-a.z;
+      var len2=dx*dx+dz*dz||0.0001;
+      var t=clamp(((x-a.x)*dx+(z-a.z)*dz)/len2,0,1);
+      var px=a.x+dx*t,pz=a.z+dz*t;
+      var ddx=x-px,ddz=z-pz,d2=ddx*ddx+ddz*ddz;
+      if(d2<bd){bd=d2;best={seg:seg,t:t,px:px,pz:pz,
+        dx:dx,dz:dz,len:Math.sqrt(len2)};}
+    }
+    var cellMinX=Math.floor((x-radius)/24)*24;
+    var cellMaxX=(Math.floor((x+radius)/24)+1)*24;
+    var cellMinZ=Math.floor((z-radius)/24)*24;
+    var cellMaxZ=(Math.floor((z+radius)/24)+1)*24;
+    var boundary=Math.min(x-cellMinX,cellMaxX-x,
+      z-cellMinZ,cellMaxZ-z);
+    if(best&&bd<boundary*boundary)break;
+    if(radius>4096)break; /* unreachable safety */
+    radius*=2;best=null;bd=Infinity;
   }
   var seg2=best.seg,a2=seg2.a,b2=seg2.b,t2=best.t;
   var tx=best.dx/best.len,tz=best.dz/best.len;
@@ -7855,8 +8237,13 @@ function iceIntegrate(){
      (the tunnel side clamps already contain the runner);
      start/finish platforms and penguin pads are AABB
      colliders and already collide on every side. */
-  for(var si=0;si<iceRouteSegs.length;si++){
-    var sg=iceRouteSegs[si];
+  /* only segments near the runner can pass the along/lat
+     tests below (lat within half width + body half, ~9.4m);
+     14m is a generous superset, order preserved */
+  var nearSegs=iceSegsInRect(P.pos.x-14,P.pos.z-14,
+    P.pos.x+14,P.pos.z+14);
+  for(var sni=0;sni<nearSegs.length;sni++){
+    var sg=nearSegs[sni],si=sg._idx;
     if(!sg.ground||sg.latMin!=null)continue;
     var sdx=sg.b.x-sg.a.x,sdz=sg.b.z-sg.a.z;
     var slen=Math.hypot(sdx,sdz)||0.0001;
@@ -7898,7 +8285,7 @@ function iceIntegrate(){
     var vn=P.vel.x*nx+P.vel.z*nz;
     if(vn<0){P.vel.x-=nx*vn;P.vel.z-=nz*vn;}
     if(!hitInfo.wallNormal){
-      hitInfo.wallNormal=new THREE.Vector3(nx,0,nz);
+      hitInfo.wallNormal=hitWallNormalVec.set(nx,0,nz);
       hitInfo.wallCol=iceCurveWallCol;}
   }
   /* Shatter ice walls are SOLID (unlike energy barriers):
@@ -7954,7 +8341,7 @@ function iceIntegrate(){
     P.vel.x*=0.45;P.vel.z*=0.45;
     P.vel.x+=q.tx*faceSide*1.1;P.vel.z+=q.tz*faceSide*1.1;
     if(!hitInfo.wallNormal){
-      hitInfo.wallNormal=new THREE.Vector3(
+      hitInfo.wallNormal=hitWallNormalVec.set(
         q.tx*faceSide,0,q.tz*faceSide);
       hitInfo.wallCol=iceCurveWallCol;}
     if(impact>4.5&&state==='playing'){
@@ -7978,7 +8365,7 @@ function iceIntegrate(){
         var vr=P.vel.x*rx+P.vel.z*rz;
         if(vr<0){P.vel.x-=rx*vr;P.vel.z-=rz*vr;}
         if(!hitInfo.wallNormal){
-          hitInfo.wallNormal=new THREE.Vector3(rx,0,rz);
+          hitInfo.wallNormal=hitWallNormalVec.set(rx,0,rz);
           hitInfo.wallCol=iceCurveWallCol;}
       }
     }else{
@@ -7988,7 +8375,7 @@ function iceIntegrate(){
         var vr2=P.vel.x*rx+P.vel.z*rz;
         if(vr2>0){P.vel.x-=rx*vr2;P.vel.z-=rz*vr2;}
         if(!hitInfo.wallNormal){
-          hitInfo.wallNormal=new THREE.Vector3(-rx,0,-rz);
+          hitInfo.wallNormal=hitWallNormalVec.set(-rx,0,-rz);
           hitInfo.wallCol=iceCurveWallCol;}
       }
     }
@@ -8157,12 +8544,22 @@ function iceCameraClamp(look,pos){
     return iceCamPenetrates(lerp(look.x,pos.x,t),
       lerp(look.y,pos.y,t),lerp(look.z,pos.z,t));
   }
-  var steps=36,firstPen=-1,prevT=0;
-  for(var i=1;i<=steps;i++){
-    var t=i/steps;
-    if(penAt(t)){firstPen=t;break;}
-    prevT=t;
+  function scanSegment(){
+    var prev=0;
+    for(var i=1;i<=12;i++){
+      var t=i/12;
+      if(penAt(t)){
+        for(var k=1;k<=3;k++){
+          var ft=prev+k/36;
+          if(penAt(ft))return {firstPen:ft,prevT:ft-1/36};
+        }
+        return {firstPen:t,prevT:t-1/36};
+      }
+      prev=t;
+    }
+    return {firstPen:-1,prevT:1};
   }
+  var scan=scanSegment(),firstPen=scan.firstPen,prevT=scan.prevT;
   if(firstPen<0)return pos; /* whole segment in open air */
   var origDist=pos.distanceTo(look);
   /* endpoint first: push it back to open air, keeping the
@@ -8185,12 +8582,7 @@ function iceCameraClamp(look,pos){
       iceCamPushOut(pos);
     }
   }
-  firstPen=-1;prevT=0;
-  for(var j=1;j<=steps;j++){
-    var t2=j/steps;
-    if(penAt(t2)){firstPen=t2;break;}
-    prevT=t2;
-  }
+  scan=scanSegment();firstPen=scan.firstPen;prevT=scan.prevT;
   if(firstPen<0)return pos;
   /* the path itself crosses geometry (bend inner corner or
      a slab right behind the runner): pull in to just before
@@ -8220,22 +8612,27 @@ function spaceFreeAt(pos,h){
     var iq=iceGroundQuery(pos.x,pos.z);
     if(iq&&pos.y<iq.y-0.03&&pos.y+h>iq.y-1.3)return false;
   }
-  for(var i=0;i<colliders.length;i++){
-    var c=colliders[i];
+  var cols=nearbyColliders(pos.x,pos.z,0.6);
+  for(var i=0;i<cols.length;i++){
+    var c=cols[i];
     if(c.disabled)continue;
     if(boxOverlapsPlayer(c,pos,h))return false;
   }
   return true;
 }
 var hitInfo={wallNormal:null,wallCol:null,landed:false,fallSpeed:0};
+var hitWallNormalVec=new THREE.Vector3();
 function integrate(dt){
   hitInfo.wallNormal=null;hitInfo.wallCol=null;hitInfo.landed=false;
   var axes=['x','z','y'];
+  /* one neighbourhood query per substep, reused by all
+     three axes and the grounded probe (see grid note) */
+  var cols=nearbyColliders(P.pos.x,P.pos.z,14);
   for(var a=0;a<3;a++){
     var axis=axes[a];
     P.pos[axis]+=P.vel[axis]*dt;
-    for(var i=0;i<colliders.length;i++){
-      var c=colliders[i];
+    for(var i=0;i<cols.length;i++){
+      var c=cols[i];
       if(c.disabled||!boxOverlapsPlayer(c,P.pos,P.height))continue;
       if(axis==='y'){
         if(P.vel.y<=0&&P.pos.y<c.max.y&&P.pos.y>c.max.y-1.1){
@@ -8262,7 +8659,8 @@ function integrate(dt){
            close beside the wall becomes a landing, not a wall that
            blocks the runner until they sink through it */
         if((P.grounded||P.vel.y<3)&&topGap>0&&topGap<=0.58){
-          var lifted=P.pos.clone();lifted.y=c.max.y+0.01;
+          var lifted=tmpPos;lifted.x=P.pos.x;lifted.z=P.pos.z;
+          lifted.y=c.max.y+0.01;
           if(spaceFreeAt(lifted,P.height)){P.pos.y=c.max.y+0.01;continue;}
         }
         /* Lazy vault (懶人跨), contact fallback: the main trigger
@@ -8286,8 +8684,9 @@ function integrate(dt){
           var cross=sx<sz?Math.abs(dirx):Math.abs(dirz);
           if(thin<=1.6&&(c.max.y-c.min.y)<=1.7&&Math.max(sx,sz)>=1.4&&
              cross>0.55){
-            var target=P.pos.clone();
-            target.x+=dirx*(thin+2.2);target.z+=dirz*(thin+2.2);
+            var target=tmpPos2;
+            target.x=P.pos.x+dirx*(thin+2.2);
+            target.z=P.pos.z+dirz*(thin+2.2);
             target.y=P.pos.y;
             var landTop=groundTopAt(target.x,target.z,P.pos.y);
             if(spaceFreeAt(target,P.height)&&isFinite(landTop)&&
@@ -8309,7 +8708,7 @@ function integrate(dt){
             ((axis==='x'?c.max.x:c.max.z)+HALF+0.001);
         }
         if(!hitInfo.wallNormal){
-          hitInfo.wallNormal=new THREE.Vector3();
+          hitInfo.wallNormal=hitWallNormalVec.set(0,0,0);
           hitInfo.wallNormal[axis]=P.vel[axis]>0?-1:1;
           hitInfo.wallCol=c;
         }
@@ -8320,11 +8719,12 @@ function integrate(dt){
   if(currentLevel==='ice')iceIntegrate();
   /* grounded probe */
   if(!hitInfo.landed&&P.vel.y<=0.01){
-    var probe=P.pos.clone();probe.y-=0.14;
+    var probe=tmpPos;probe.x=P.pos.x;probe.z=P.pos.z;
+    probe.y=P.pos.y-0.14;
     var wasGrounded=P.grounded;
     P.grounded=false;P.groundCol=null;
-    for(var j=0;j<colliders.length;j++){
-      var cc=colliders[j];
+    for(var j=0;j<cols.length;j++){
+      var cc=cols[j];
       if(cc.disabled)continue;
       if(probe.x+HALF>cc.min.x&&probe.x-HALF<cc.max.x&&
          probe.z+HALF>cc.min.z&&probe.z-HALF<cc.max.z&&
@@ -8370,8 +8770,9 @@ function tryVaultAhead(){
   if(hSpeed<8.5)return false;
   var dirx=P.vel.x/hSpeed,dirz=P.vel.z/hSpeed;
   var triggerGap=clamp(hSpeed*0.085,0.95,1.65);
-  for(var i=0;i<colliders.length;i++){
-    var c=colliders[i];
+  var cols=nearbyColliders(P.pos.x,P.pos.z,3);
+  for(var i=0;i<cols.length;i++){
+    var c=cols[i];
     if(c.disabled||c.type!=='solid')continue;
     var topGap=c.max.y-P.pos.y;
     if(topGap<=0.58||topGap>1.18)continue;
@@ -8392,8 +8793,9 @@ function tryVaultAhead(){
     if(gap<0.12||gap>triggerGap)continue;
     if(lat<latMin+0.05||lat>latMax-0.05)continue;
     var travel=gap+HALF+thin+2.0;
-    var target=P.pos.clone();
-    target.x+=dirx*travel;target.z+=dirz*travel;target.y=P.pos.y;
+    var target=tmpPos;
+    target.x=P.pos.x+dirx*travel;target.z=P.pos.z+dirz*travel;
+    target.y=P.pos.y;
     var landTop=groundTopAt(target.x,target.z,P.pos.y);
     if(!spaceFreeAt(target,P.height)||!isFinite(landTop)||
        Math.abs(landTop-P.pos.y)>=0.6)continue;
@@ -8406,6 +8808,9 @@ function tryVaultAhead(){
   return false;
 }
 /* nearest tall wall beside the player (for wall-run / ledge) */
+var wallHit={col:null,normal:new THREE.Vector3(),
+  tangent:new THREE.Vector3(),gap:0,curved:false,key:'',
+  routeY:0};
 function nearestWall(maxGap){
   if(currentLevel==='ice'){
     var q=iceRouteQuery(P.pos.x,P.pos.z);
@@ -8414,16 +8819,20 @@ function nearestWall(maxGap){
       var wSide=q.wallSide||-1;
       var gap=(wSide<0?(q.lat-q.latWall):(q.latWall-q.lat))-HALF;
       if(gap>-0.25&&gap<maxGap){
-        return {col:iceCurveWallCol,
-          normal:new THREE.Vector3(-wSide*q.rx,0,-wSide*q.rz),
-          gap:gap,curved:true,key:'iceWall'+(q.wallId||0),
-          tangent:new THREE.Vector3(q.tx,0,q.tz),routeY:q.y};
+        wallHit.col=iceCurveWallCol;
+        wallHit.normal.set(-wSide*q.rx,0,-wSide*q.rz);
+        wallHit.tangent.set(q.tx,0,q.tz);
+        wallHit.gap=gap;wallHit.curved=true;
+        wallHit.key='iceWall'+(q.wallId||0);
+        wallHit.routeY=q.y;
+        return wallHit;
       }
     }
   }
   var best=null,bestGap=maxGap;
-  for(var i=0;i<colliders.length;i++){
-    var c=colliders[i];
+  var cols=nearbyColliders(P.pos.x,P.pos.z,maxGap+0.6);
+  for(var i=0;i<cols.length;i++){
+    var c=cols[i];
     if(c.disabled||c.type==='energy'||c.type==='barrier')continue;
     var h=c.max.y-c.min.y;
     if(h<2.2)continue;
@@ -8434,11 +8843,17 @@ function nearestWall(maxGap){
     var inZ=P.pos.z>c.min.z-0.4&&P.pos.z<c.max.z+0.4;
     if(inZ&&gapX>-0.2&&gapX<bestGap){
       bestGap=gapX;
-      best={col:c,normal:new THREE.Vector3(P.pos.x<(c.min.x+c.max.x)/2?-1:1,0,0),gap:gapX};
+      wallHit.col=c;wallHit.gap=gapX;wallHit.curved=false;
+      wallHit.key='';wallHit.routeY=0;
+      wallHit.normal.set(P.pos.x<(c.min.x+c.max.x)/2?-1:1,0,0);
+      best=wallHit;
     }
     if(inX&&gapZ>-0.2&&gapZ<bestGap){
       bestGap=gapZ;
-      best={col:c,normal:new THREE.Vector3(0,0,P.pos.z<(c.min.z+c.max.z)/2?-1:1),gap:gapZ};
+      wallHit.col=c;wallHit.gap=gapZ;wallHit.curved=false;
+      wallHit.key='';wallHit.routeY=0;
+      wallHit.normal.set(0,0,P.pos.z<(c.min.z+c.max.z)/2?-1:1);
+      best=wallHit;
     }
   }
   return best;
@@ -8450,8 +8865,9 @@ function tryLedgeMantle(wishDir){
      being crossed by a slide-jump, late double jump and a
      falling grab onto the island side) */
   if(P.grounded||P.vel.y>3.6||P.vel.y<-9.5||P.mode!=='normal')return false;
-  for(var i=0;i<colliders.length;i++){
-    var c=colliders[i];
+  var cols=nearbyColliders(P.pos.x,P.pos.z,1.4);
+  for(var i=0;i<cols.length;i++){
+    var c=cols[i];
     if(c.disabled||c.type==='energy'||c.type==='barrier')continue;
     var rise=c.max.y-P.pos.y;
     if(rise<0.5||rise>1.85)continue;
@@ -8466,8 +8882,9 @@ function tryLedgeMantle(wishDir){
     var toward=-(P.vel.x*normal.x+P.vel.z*normal.z);
     var wishToward=wishDir?-(wishDir.x*normal.x+wishDir.z*normal.z):0;
     if(toward<1.2&&wishToward<0.4)continue;
-    var target=P.pos.clone();
-    target.x-=normal.x*0.85;target.z-=normal.z*0.85;target.y=c.max.y+0.02;
+    var target=tmpPos;
+    target.x=P.pos.x-normal.x*0.85;
+    target.z=P.pos.z-normal.z*0.85;target.y=c.max.y+0.02;
     target.x=clamp(target.x,c.min.x+HALF+0.05,c.max.x-HALF-0.05);
     target.z=clamp(target.z,c.min.z+HALF+0.05,c.max.z-HALF-0.05);
     if(!spaceFreeAt(target,1.7))continue;
@@ -8532,8 +8949,9 @@ function landFromWallrun(col){
   P.pos.y=col.max.y;P.vel.y=0;P.grounded=true;P.groundCol=col;P.jumps=1;
   P.vel.x=P.wallTangent.x*spd*keepF;P.vel.z=P.wallTangent.z*spd*keepF;
   for(var d=0;d<=0.75;d+=0.15){
-    var test=P.pos.clone();
-    test.x+=P.wallNormal.x*d;test.z+=P.wallNormal.z*d;
+    var test=tmpPos;
+    test.x=P.pos.x+P.wallNormal.x*d;
+    test.z=P.pos.z+P.wallNormal.z*d;test.y=P.pos.y;
     if(spaceFreeAt(test,1.7)){P.pos.x=test.x;P.pos.z=test.z;break;}
   }
   onLand();
@@ -8609,8 +9027,11 @@ var CUT_LINES=[
    dash never goes through a wall or floor. */
 var LOCK_RANGE=15;
 function losClear(a,b){
-  for(var i=0;i<colliders.length;i++){
-    var c=colliders[i];
+  var cols=collidersInRect(Math.min(a.x,b.x)-0.1,
+    Math.min(a.z,b.z)-0.1,Math.max(a.x,b.x)+0.1,
+    Math.max(a.z,b.z)+0.1);
+  for(var i=0;i<cols.length;i++){
+    var c=cols[i];
     if(c.disabled)continue; /* energy barriers block the dash too */
     var tmin=0,tmax=1,blocked=true;
     for(var j=0;j<3;j++){
@@ -8633,12 +9054,12 @@ function updateLockOn(){
   lockTarget=null;
   sentinels.forEach(function(d){d.locked=false;d.lockPrimary=false;});
   if(state!=='playing'||dead)return;
-  var center=new THREE.Vector3(P.pos.x,P.pos.y+1.1,P.pos.z);
-  var fwd=new THREE.Vector3(Math.sin(camYaw),0,-Math.cos(camYaw));
+  var center=tmpV1.set(P.pos.x,P.pos.y+1.1,P.pos.z);
+  var fwd=tmpV2.set(Math.sin(camYaw),0,-Math.cos(camYaw));
   var best=null,bestDist=1e9;
   sentinels.forEach(function(d){
     if(!d.alive||d.still)return; /* still sentinels never lock */
-    var to=d.pos.clone().sub(center);
+    var to=tmpV3.copy(d.pos).sub(center);
     var dist=to.length();
     if(dist>LOCK_RANGE||dist<1.15)return;
     var horiz=Math.hypot(to.x,to.z);
@@ -8656,8 +9077,9 @@ function updateLockOn(){
    over the void or only over a much lower/higher surface */
 function groundTopAt(x,z,refY){
   var best=-Infinity;
-  for(var i=0;i<colliders.length;i++){
-    var c=colliders[i];
+  var cols=nearbyColliders(x,z,0.6);
+  for(var i=0;i<cols.length;i++){
+    var c=cols[i];
     if(c.disabled||c.type==='barrier')continue;
     if(x<c.min.x+0.15||x>c.max.x-0.15||z<c.min.z+0.15||z>c.max.z-0.15)
       continue;
@@ -8841,15 +9263,15 @@ function killSentinel(d,executed){
 }
 function applyAttackHit(){
   var stage=P.attackStage,line=CUT_LINES[stage];
-  var fwd=new THREE.Vector3(-Math.sin(P.facing),0,-Math.cos(P.facing));
-  var center=P.pos.clone();center.y+=1.0;
+  var fwd=tmpV1.set(-Math.sin(P.facing),0,-Math.cos(P.facing));
+  var center=tmpV2.copy(P.pos);center.y+=1.0;
   /* no fixed cut-line particles: the lightsaber trail swept by the
      blade itself is the swing effect; bursts below are hit feedback */
   var hitSomething=false;
   var exec=P.execTarget;P.execTarget=null;
   sentinels.forEach(function(d){
     if(!d.alive)return;
-    var to=d.pos.clone().sub(center);
+    var to=tmpV3.copy(d.pos).sub(center);
     var dist=to.length();
     /* the executed target always dies to the dash cut; anything
        else in the cut arc (including still sentinels while
@@ -8861,7 +9283,7 @@ function applyAttackHit(){
   /* tutorial practice targets: one cut in the arc shatters one */
   practiceTargets.forEach(function(t){
     if(!t.alive)return;
-    var toT=t.pos.clone().sub(center);
+    var toT=tmpV3.copy(t.pos).sub(center);
     var distT=toT.length();
     if(distT<line.range&&toT.normalize().dot(fwd)>line.dot){
       t.alive=false;t.grp.visible=false;hitSomething=true;
@@ -8881,7 +9303,7 @@ function applyAttackHit(){
      before arrival and the run flows straight through. */
   barriers.forEach(function(b){
     if(b.broken)return;
-    var to=new THREE.Vector3(
+    var to=tmpV3.set(
       clamp(center.x,b.col.min.x,b.col.max.x)-center.x,
       clamp(center.y,b.col.min.y,b.col.max.y)-center.y,
       clamp(center.z,b.col.min.z,b.col.max.z)-center.z);
@@ -8899,7 +9321,7 @@ function applyAttackHit(){
     var abx=w.rx*w.half*2,abz=w.rz*w.half*2;
     var tt=clamp(((center.x-ax)*abx+(center.z-az)*abz)/
       (abx*abx+abz*abz||0.0001),0,1);
-    var toW=new THREE.Vector3(ax+abx*tt-center.x,
+    var toW=tmpV3.set(ax+abx*tt-center.x,
       clamp(center.y,w.floorY,w.floorY+w.height)-center.y,
       az+abz*tt-center.z);
     var distW=toW.length();
@@ -8956,6 +9378,7 @@ function breakBarrier(b){
 /* ================= Player update ================= */
 var wishDir=new THREE.Vector3(0,0,0);
 var assistInfo=null; /* last gentle-assist scan result, for tuning/debug */
+var assistHit={col:null,dist:0,dirx:0,dirz:0};
 function headingOf(dx,dz){return Math.atan2(dx,-dz);}
 function rawInput(){
   if(finishPending)return {ix:0,iz:0,mag:0}; /* finish settle: input locked, physics runs */
@@ -8977,8 +9400,9 @@ function scanAssist(desired){
      toward it. Player input always wins; this can never pull the
      character off the direction being held. */
   var best=null,bestDot=0.985;
-  for(var i=0;i<colliders.length;i++){
-    var c=colliders[i];
+  var cols=nearbyColliders(P.pos.x,P.pos.z,12);
+  for(var i=0;i<cols.length;i++){
+    var c=cols[i];
     if(c.disabled||c.type==='barrier')continue;
     if(P.groundCol===c)continue;
     var cx=clamp(P.pos.x,c.min.x,c.max.x),cz=clamp(P.pos.z,c.min.z,c.max.z);
@@ -8991,7 +9415,9 @@ function scanAssist(desired){
     var wallOk=(c.max.y-c.min.y)>2.4&&c.max.y>P.pos.y+1.2&&c.min.y<P.pos.y+1.6;
     if(!topOk&&!wallOk&&c.type!=='energy')continue;
     bestDot=dot;
-    best={col:c,dist:dist,dirx:dx/dist,dirz:dz/dist};
+    best=assistHit;
+    best.col=c;best.dist=dist;
+    best.dirx=dx/dist;best.dirz=dz/dist;
   }
   return best;
 }
@@ -9103,15 +9529,15 @@ function updatePlayer(dt){
   if(P.dashTime>0){
     P.dashTime-=dt;
     if(P.dashTarget&&P.dashTarget.alive){
-      var cand=P.dashTarget.pos.clone().add(P.dashOffset);
-      var candMid=P.dashTarget.pos.clone();
+      var cand=tmpV1.copy(P.dashTarget.pos).add(P.dashOffset);
+      var candMid=tmpV2.copy(P.dashTarget.pos);
       candMid.y=P.dashTarget.pos.y-1.05;
       if(spaceFreeAt(cand,1.7)&&spaceFreeAt(candMid,1.7)){
         P.dashTo.copy(cand);P.dashMid.copy(candMid);
       }
     }
     var du=clamp(1-P.dashTime/P.dashDur,0,1);
-    var dprev=P.pos.clone();
+    var dprev=tmpV3.copy(P.pos);
     if(du<P.dashCrossU){
       /* approach: accelerate into the cut, never easing off */
       var u1=du/P.dashCrossU;
@@ -9147,14 +9573,14 @@ function updatePlayer(dt){
     P.tweenT+=dt/P.tweenDur;
     var t=clamp(P.tweenT,0,1);
     var ease=t*t*(3-2*t);
-    var prev=P.pos.clone();
+    var prev=tmpV1.copy(P.pos);
     P.pos.lerpVectors(P.tweenFrom,P.tweenTo,ease);
     P.pos.y=lerp(P.tweenFrom.y,P.tweenTo.y,ease)+
       Math.sin(t*Math.PI)*Math.max(0,P.tweenPeak-Math.max(P.tweenFrom.y,P.tweenTo.y)+0.18);
     P.vel.copy(P.pos).sub(prev).divideScalar(Math.max(dt,0.001));
     if(P.tweenT>=1){
       P.pos.copy(P.tweenTo);
-      var dir=P.tweenTo.clone().sub(P.tweenFrom);dir.y=0;
+      var dir=tmpV2.copy(P.tweenTo).sub(P.tweenFrom);dir.y=0;
       var dl=dir.length()||1;dir.divideScalar(dl);
       /* lazy vault lands in stride: exit speed is the entry
          speed (never slower than a strong run), direction the
@@ -9208,8 +9634,8 @@ function updatePlayer(dt){
     }else if(!stillOnWall||P.wallTime>(P.wallCurved?4.8:2.9)||horizSpeed()<6){
       /* leaving the wall: if a floor is right under the feet, land
          on it instead of dropping past its edge */
-      var dropCol=findLandingNear(P.pos,P.wallTangent,colliders,
-        wall?wall.col:null);
+      var dropCol=findLandingNear(P.pos,P.wallTangent,
+        nearbyColliders(P.pos.x,P.pos.z,2),wall?wall.col:null);
       if(dropCol)landFromWallrun(dropCol);
       else{P.mode='normal';P.wallCooldown=0.25;P.wallCurved=false;}
       afterMove(dt,true);
@@ -9256,11 +9682,13 @@ function updatePlayer(dt){
          wall-run standing on that floor — checked at the current
          and the predicted next position so speed cannot tunnel */
       var wallCol=wall?wall.col:null;
-      var landCol=findLandingNear(P.pos,P.wallTangent,colliders,wallCol);
+      var landCol=findLandingNear(P.pos,P.wallTangent,
+        nearbyColliders(P.pos.x,P.pos.z,2),wallCol);
       if(!landCol){
         var ahead={x:P.pos.x+P.vel.x*dt,y:P.pos.y+P.vel.y*dt,
                    z:P.pos.z+P.vel.z*dt};
-        landCol=findLandingNear(ahead,P.wallTangent,colliders,wallCol);
+        landCol=findLandingNear(ahead,P.wallTangent,
+          nearbyColliders(ahead.x,ahead.z,2),wallCol);
       }
       if(landCol){
         landFromWallrun(landCol);
@@ -9433,8 +9861,10 @@ function updatePlayer(dt){
         skateTrailT=0.03;
         var placed=0;
         for(var ti=0;ti<iceTrails.length&&placed<2;ti++){
-          var tr=iceTrails[ti];
+          var tr=iceTrails[(iceTrailCursor+ti)%iceTrails.length];
           if(tr.life>0)continue;
+          iceTrailCursor=(iceTrailCursor+ti+1)%iceTrails.length;
+          iceTrailActive++;
           var shoeOff2=placed===0?-0.19:0.19;
           tr.life=1.3;tr.maxLife=1.3;
           tr.mesh.visible=true;
@@ -9673,8 +10103,7 @@ function approach(v,target,maxDelta){
   return Math.max(v-maxDelta,target);
 }
 function headroomBlocked(){
-  var test=P.pos.clone();
-  return !spaceFreeAt(test,1.7);
+  return !spaceFreeAt(P.pos,1.7);
 }
 function startSlide(sprinting){
   P.slideTime=0.78;
@@ -9703,6 +10132,11 @@ function onLand(){
 
 /* checks after any movement mode */
 function afterMove(dt,sprint){
+  /* snapshot the previous substep position for the swept
+     finish-plane crossing check below, then record this one */
+  var prevX=finishPrevPos.x,prevY=finishPrevPos.y,prevZ=finishPrevPos.z;
+  var prevValid=finishPrevValid;
+  finishPrevPos.copy(P.pos);finishPrevValid=true;
   /* facing */
   var hs=horizSpeed();
   var targetFacing=P.facing;
@@ -9829,10 +10263,45 @@ function afterMove(dt,sprint){
       updateCheckpointVisuals();updateHUD(true);
     }
   }
-  /* finish */
-  if(P.pos.z<finishPos.z+0.6&&Math.abs(P.pos.x-finishPos.x)<5&&
-     P.pos.y>finishPos.y-1.5&&P.pos.y<finishPos.y+4.5&&
-     currentCp>=checkpoints.length-1){
+  /* finish: reaching the finish platform settles the run,
+     full stop. There is deliberately NO checkpoint-progress
+     gate here: the last checkpoint ring is a 2.9m-radius
+     circle on a much wider deck/track, so a wide line (wall-
+     run exit, skating wide through a bend, airborne over the
+     ring) can pass beside or above it -- and with a gate,
+     that run then stood on the finish platform forever with
+     no completion window, on every entry path (menu pick,
+     warp, restart). Checkpoint claims still drive respawn
+     points and HUD progress; they just cannot veto the
+     finish. The trigger width matches the finish platform
+     (finishHalfW), not a narrow centre slot, so crossing or
+     standing beside the banner still counts. The zone is
+     one-sided in z (everything past the strip) and checked
+     every physics substep, so fast crossings cannot tunnel
+     through it in z; the swept segment check additionally
+     catches a diagonal corner clip that steps from inside
+     the trigger width to outside it in the same substep the
+     plane is crossed (sampled positions alone would miss
+     that the plane was crossed inside the banner). */
+  var finishPlaneZ=finishPos.z+0.6;
+  var inFinish=P.pos.z<finishPlaneZ&&
+    Math.abs(P.pos.x-finishPos.x)<finishHalfW&&
+    P.pos.y>finishPos.y-1.5&&P.pos.y<finishPos.y+4.5;
+  if(!inFinish&&prevValid&&prevZ>=finishPlaneZ&&
+     P.pos.z<finishPlaneZ){
+    var segDx=P.pos.x-prevX,segDy=P.pos.y-prevY,segDz=P.pos.z-prevZ;
+    /* a real substep segment is well under a metre even at
+       fast-skate speed; anything longer is a teleport
+       (respawn / warp) and must not sweep across the plane */
+    if(segDx*segDx+segDy*segDy+segDz*segDz<16){
+      var crossT=(prevZ-finishPlaneZ)/(prevZ-P.pos.z);
+      var crossX=prevX+segDx*crossT,crossY=prevY+segDy*crossT;
+      if(Math.abs(crossX-finishPos.x)<finishHalfW&&
+         crossY>finishPos.y-1.5&&crossY<finishPos.y+4.5)
+        inFinish=true;
+    }
+  }
+  if(inFinish){
     if(currentLevel==='ice'){finishRun();return;}
     /* tutorial and neon both warp onward from the completion
        window, so neither freezes mid-air: lock input and let
@@ -9855,7 +10324,7 @@ function afterMove(dt,sprint){
      collected on arrival with the usual sound and count. If
      the runner somehow ends up far away mid-absorb (respawn),
      the core goes home instead of crossing the map. */
-  var chest=new THREE.Vector3(P.pos.x,P.pos.y+1,P.pos.z);
+  var chest=tmpV1.set(P.pos.x,P.pos.y+1,P.pos.z);
   cores.forEach(function(c){
     if(c.taken)return;
     if(!c.mag&&c.pos.distanceTo(chest)<2.4){
@@ -9863,7 +10332,7 @@ function afterMove(dt,sprint){
     }
     if(!c.mag)return;
     c.magT+=dt;
-    var toChest=chest.clone().sub(c.fly);
+    var toChest=tmpV2.copy(chest).sub(c.fly);
     var dist=toChest.length();
     if(dist>4){c.mag=false;c.magT=0;c.fly.copy(c.pos);
       c.grp.position.copy(c.pos);return;}
@@ -9882,7 +10351,7 @@ function afterMove(dt,sprint){
   /* sentinels contact */
   sentinels.forEach(function(d){
     if(!d.alive)return;
-    var center=new THREE.Vector3(P.pos.x,P.pos.y+1,P.pos.z);
+    var center=tmpV1.set(P.pos.x,P.pos.y+1,P.pos.z);
     if(center.distanceTo(d.pos)<1.3){
       if(d.still){
         /* running into a still sentinel costs health and brief
@@ -9891,7 +10360,7 @@ function afterMove(dt,sprint){
            being bounced off into the void to certain death */
         damage(null,true);
       }else{
-        var away=center.clone().sub(d.pos);away.y=0;
+        var away=tmpV2.copy(center).sub(d.pos);away.y=0;
         if(away.lengthSq()<0.01)away.set(0,0,1);
         away.normalize().multiplyScalar(7.5);away.y=5;
         damage(away);
@@ -10003,18 +10472,18 @@ function updateWorld(dt){
     }
     d.blades.rotation.y+=dt*3.4;d.blades.rotation.x+=dt*2.1;d.core.rotation.y+=dt*2.6;d.core.rotation.x+=dt*1.3;
     if(state==='playing'&&!dead){
-      var toPlayer=new THREE.Vector3(P.pos.x,P.pos.y+1.7,P.pos.z).sub(d.pos);
+      var toPlayer=sentTmpA.set(P.pos.x,P.pos.y+1.7,P.pos.z).sub(d.pos);
       var dist=toPlayer.length();
       d.alert=dist<17?Math.min(1,d.alert+dt*2):Math.max(0,d.alert-dt);
-      var target;
+      var target=sentTmpB;
       if(d.alert>0.4){
-        target=new THREE.Vector3(P.pos.x,P.pos.y+1.9,P.pos.z);
+        target.set(P.pos.x,P.pos.y+1.9,P.pos.z);
         /* keep a menacing hover distance, dart in periodically */
         var dart=Math.sin(t*0.9+d.phase)>0.55?0.6:2.6;
-        var away=d.pos.clone().sub(target);away.y=0;
+        var away=sentTmpC.copy(d.pos).sub(target);away.y=0;
         if(away.lengthSq()>0.01)target.add(away.normalize().multiplyScalar(dart));
       }else{
-        target=d.home.clone();
+        target.copy(d.home);
         target[d.axis]+=Math.sin(t*0.8+d.phase)*d.range;
       }
       target.y+=Math.sin(t*3.1+d.phase)*0.22;
@@ -10092,10 +10561,11 @@ function updateWorld(dt){
       iceSeaTex.offset.y=(iceSeaTex.offset.y+dt*0.0007)%1;
     }
   }
-  iceTrails.forEach(function(tr){
+  if(iceTrailActive>0)iceTrails.forEach(function(tr){
     if(tr.life<=0)return;
     tr.life-=dt;
-    if(tr.life<=0){tr.mesh.visible=false;return;}
+    if(tr.life<=0){
+      tr.mesh.visible=false;iceTrailActive--;return;}
     tr.mesh.material.opacity=0.55*(tr.life/tr.maxLife);
   });
   portalRing.rotation.z+=dt*0.05;portalRing2.rotation.z-=dt*0.035;
@@ -10110,18 +10580,28 @@ function updateWorld(dt){
     }
     if(neonStars)neonStars.opacity=0.78+Math.sin(t*0.9)*0.1;
     if(neonCars&&!reducedMotion){
-      var cp=neonCars.pos;
-      for(var ci3=0;ci3<neonCars.speeds.length;ci3++){
-        cp[ci3*3+2]+=neonCars.speeds[ci3]*dt;
+      /* half the cars per frame at double dt + partial
+         upload; distant traffic at 30Hz is indistinguishable */
+      var cp=neonCars.pos,cTotal=neonCars.speeds.length;
+      var cHalf=(cTotal+1)>>1;
+      var cStart=neonCars.half?cHalf:0;
+      neonCars.half=neonCars.half?0:1;
+      var cEnd=Math.min(cTotal,cStart+cHalf);
+      for(var ci3=cStart;ci3<cEnd;ci3++){
+        cp[ci3*3+2]+=neonCars.speeds[ci3]*dt*2;
         if(cp[ci3*3+2]>85)cp[ci3*3+2]=-905;
         else if(cp[ci3*3+2]<-905)cp[ci3*3+2]=85;
       }
-      neonCars.geo.attributes.position.needsUpdate=true;
+      var cAttr=neonCars.geo.attributes.position;
+      if(cAttr.addUpdateRange){
+        cAttr.clearUpdateRanges();
+        cAttr.addUpdateRange(cStart*3,(cEnd-cStart)*3);
+      }
+      cAttr.needsUpdate=true;
     }
     if(neonHolo&&!reducedMotion){
-      var hm=new THREE.Matrix4(),hq=new THREE.Quaternion(),
-          he=new THREE.Euler(),hv=new THREE.Vector3(),
-          hs=new THREE.Vector3();
+      var hm=holoTmpM,hq=holoTmpQ,he=holoTmpE,hv=holoTmpV,
+          hs=holoTmpS;
       neonHolo.ringData.forEach(function(rd2,i2){
         rd2.rx+=rd2.sx*dt;rd2.ry+=rd2.sy*dt;
         he.set(rd2.rx,rd2.ry,0);hq.setFromEuler(he);
@@ -10144,13 +10624,22 @@ function updateWorld(dt){
     if(iceSparkle)
       iceSparkle.opacity=0.42+Math.sin(t*2.3)*0.16;
     if(iceSnow&&!reducedMotion){
-      var sp2=iceSnow.pos;
-      for(var si3=0;si3<iceSnow.speeds.length;si3++){
-        sp2[si3*3+1]-=iceSnow.speeds[si3]*dt;
-        sp2[si3*3]+=Math.sin(t*0.8+si3)*dt*0.55;
+      var sp2=iceSnow.pos,sTotal=iceSnow.speeds.length;
+      var sHalf=(sTotal+1)>>1;
+      var sStart=iceSnow.half?sHalf:0;
+      iceSnow.half=iceSnow.half?0:1;
+      var sEnd=Math.min(sTotal,sStart+sHalf);
+      for(var si3=sStart;si3<sEnd;si3++){
+        sp2[si3*3+1]-=iceSnow.speeds[si3]*dt*2;
+        sp2[si3*3]+=Math.sin(t*0.8+si3)*dt*1.1;
         if(sp2[si3*3+1]<-3)sp2[si3*3+1]=27;
       }
-      iceSnow.geo.attributes.position.needsUpdate=true;
+      var sAttr=iceSnow.geo.attributes.position;
+      if(sAttr.addUpdateRange){
+        sAttr.clearUpdateRanges();
+        sAttr.addUpdateRange(sStart*3,(sEnd-sStart)*3);
+      }
+      sAttr.needsUpdate=true;
     }
     iceMistSprites.forEach(function(ms2,i4){
       ms2.spr.position.x+=dt*ms2.vx;
@@ -10158,8 +10647,9 @@ function updateWorld(dt){
       if(ms2.spr.position.x>ms2.x0+46)ms2.spr.position.x=ms2.x0-46;
     });
   }
-  energyDecals.forEach(function(m){
-    m.material.emissiveIntensity=0.88+Math.sin(t*3.2)*0.16;});
+  var decalPulse=0.88+Math.sin(t*3.2)*0.16;
+  energyDecalMats.forEach(function(m){
+    m.emissiveIntensity=decalPulse;});
   dust.position.x=Math.sin(t*0.12)*1.6;
   dust.position.y=Math.sin(t*0.07)*0.8;
   /* cloud sea drift: each mist sheet slides at its own pace and
@@ -10342,14 +10832,16 @@ function blendPose(A,B,u){
    grip, or peels off and drops back to the hip — instead of
    cutting a straight line through the shoulder. (gripSide stays
    0 in the four-cut cycle; kept for the carry-pose capture.) */
+var gripPosTmp=new THREE.Vector3();
 function finalizePose(p){
-  var gripPos=p.r.clone()
-    .addScaledVector(p.blade,-0.135*(1-p.gripSide))
-    .add(new THREE.Vector3(
-      -0.12*p.gripSide-0.01*(1-p.gripSide),-0.01,
-      0.02*p.gripSide+0.01*(1-p.gripSide)));
+  var gripPos=gripPosTmp.copy(p.r)
+    .addScaledVector(p.blade,-0.135*(1-p.gripSide));
+  gripPos.x+=-0.12*p.gripSide-0.01*(1-p.gripSide);
+  gripPos.y+=-0.01;
+  gripPos.z+=0.02*p.gripSide+0.01*(1-p.gripSide);
   var g=clamp(p.grip,0,1);
-  p.lFinal=p.l.clone().lerp(gripPos,g);
+  if(!p.lFinal)p.lFinal=new THREE.Vector3();
+  p.lFinal.copy(p.l).lerp(gripPos,g);
   if(g>0&&g<1){
     var bulge=Math.sin(Math.PI*g);
     p.lFinal.x-=0.10*bulge;
@@ -10370,6 +10862,11 @@ var fkTorso=new THREE.Object3D();
 var fkArmL=makeFkArm(-1),fkArmR=makeFkArm(1);
 fkTorso.add(fkArmL.sh);fkTorso.add(fkArmR.sh);
 var fkSaber=new THREE.Object3D();fkArmR.hand.add(fkSaber);
+var carryPosePool={r:new THREE.Vector3(),blade:new THREE.Vector3(),
+  l:new THREE.Vector3(),grip:0,gripSide:0,tx:0,ty:0,hx:0,hy:0,
+  hip:0,step:0,poleR:new THREE.Vector3(),poleL:new THREE.Vector3(),
+  lFinal:new THREE.Vector3()};
+var carryTmpA=new THREE.Vector3(),carryTmpB=new THREE.Vector3();
 function carryPose(shLX,shLZ,elLX,shRX,shRZ,elRX,
     saberPitch,saberYaw,saberRoll,tx,ty,hx,hy){
   fkArmL.sh.rotation.set(shLX,0,shLZ);fkArmL.el.rotation.set(elLX,0,0);
@@ -10377,24 +10874,28 @@ function carryPose(shLX,shLZ,elLX,shRX,shRZ,elRX,
   fkSaber.rotation.set(saberPitch,saberYaw,saberRoll);
   fkSaber.position.set(0,0,0);
   fkTorso.updateMatrixWorld(true);
-  var r=fkArmR.hand.getWorldPosition(new THREE.Vector3());
-  var l=fkArmL.hand.getWorldPosition(new THREE.Vector3());
-  var eR=fkArmR.el.getWorldPosition(new THREE.Vector3());
-  var eL=fkArmL.el.getWorldPosition(new THREE.Vector3());
-  var tip=fkSaber.localToWorld(new THREE.Vector3(0,0,-1));
-  var blade=tip.sub(r).normalize();
+  var pose=carryPosePool;
+  fkArmR.hand.getWorldPosition(pose.r);
+  fkArmL.hand.getWorldPosition(pose.l);
+  fkArmR.el.getWorldPosition(pose.poleR);
+  fkArmL.el.getWorldPosition(pose.poleL);
+  fkSaber.localToWorld(pose.blade.set(0,0,-1));
+  pose.blade.sub(pose.r).normalize();
   /* elbow poles taken from the FK elbows themselves, so solving
      this pose with IK reproduces the Euler carry exactly —
      including the straight sprint-drag arm */
-  return {r:r,blade:blade,l:l,grip:0,gripSide:0,tx:tx,ty:ty,hx:hx,hy:hy,
-    hip:0,step:0,
-    poleR:eR.sub(new THREE.Vector3(0.32,0.56,0)).normalize(),
-    poleL:eL.sub(new THREE.Vector3(-0.32,0.56,0)).normalize()};
+  pose.poleR.sub(carryTmpA.set(0.32,0.56,0)).normalize();
+  pose.poleL.sub(carryTmpB.set(-0.32,0.56,0)).normalize();
+  pose.grip=0;pose.gripSide=0;
+  pose.tx=tx;pose.ty=ty;pose.hx=hx;pose.hy=hy;
+  pose.hip=0;pose.step=0;
+  return pose;
 }
 /* two-bone IK: place the hand at `target` (torso space) with the
    elbow pushed toward `pole`, so elbows point down/back/out and
    never fold through the torso, head or legs. */
 var ikTmp={dir:new THREE.Vector3(),elbow:new THREE.Vector3(),
+  shoulder:new THREE.Vector3(),
   upper:new THREE.Vector3(),fore:new THREE.Vector3(),
   axis:new THREE.Vector3(),pole:new THREE.Vector3(),
   x:new THREE.Vector3(),y:new THREE.Vector3(),z:new THREE.Vector3(),
@@ -10416,8 +10917,8 @@ function solveArm(arm,side,target,pole,rate,dt){
   polePerp.normalize();
   var elbow=ikTmp.elbow.set(sx,sy,0).addScaledVector(dir,a)
     .addScaledVector(polePerp,h);
-  var upper=ikTmp.upper.copy(elbow).sub(new THREE.Vector3(sx,sy,0))
-    .divideScalar(L1);
+  var upper=ikTmp.upper.copy(elbow)
+    .sub(ikTmp.shoulder.set(sx,sy,0)).divideScalar(L1);
   var fore=ikTmp.fore.set(sx,sy,0).addScaledVector(dir,dist)
     .sub(elbow).divideScalar(L2);
   var axis=ikTmp.axis.crossVectors(upper,fore);
@@ -10460,8 +10961,9 @@ function computeWallPlanes(){
   var ox=player.position.x,oz=player.position.z;
   var cosF=Math.cos(P.facing),sinF=Math.sin(P.facing);
   var cand=[];
-  for(var i=0;i<colliders.length;i++){
-    var c=colliders[i];
+  var cols=nearbyColliders(ox,oz,3);
+  for(var i=0;i<cols.length;i++){
+    var c=cols[i];
     if(c.disabled||c.type==='barrier')continue; /* meant to be cut */
     if(c.max.y<P.pos.y+0.28||c.min.y>P.pos.y+2.6)continue;
     var cx=clamp(ox,c.min.x,c.max.x),cz=clamp(oz,c.min.z,c.max.z);
@@ -10528,13 +11030,16 @@ function wallExcess(p,margin){
    wall until it clears, keeping the full arm length: the torso
    twist and blade direction do the avoiding, the arm stays
    straight even hugging a wall. */
+var poseTmpA=new THREE.Vector3(),poseTmpB=new THREE.Vector3(),
+    poseTmpC=new THREE.Vector3(),poseTmpD=new THREE.Vector3(),
+    poseTmpE=new THREE.Vector3();
 function projectPosePoint(p,m,mInv,margin,keepRadius){
   var changed=false;
   if(keepRadius){
-    var centreP=new THREE.Vector3(0.32,0.56,0).applyMatrix4(m);
+    var centreP=poseTmpA.set(0.32,0.56,0).applyMatrix4(m);
     for(var pass=0;pass<4;pass++){
-      var pP=p.clone().applyMatrix4(m),moved=false;
-      var dir=pP.clone().sub(centreP);
+      var pP=poseTmpB.copy(p).applyMatrix4(m),moved=false;
+      var dir=poseTmpC.copy(pP).sub(centreP);
       if(dir.lengthSq()<0.0001)break;
       dir.normalize();
       for(var i=0;i<wallPlanes.length;i++){
@@ -10547,7 +11052,7 @@ function projectPosePoint(p,m,mInv,margin,keepRadius){
           keepRadius,-1,1);
         var along=dir.x*pl.nx+dir.z*pl.nz;
         if(along<=cap)continue;
-        var perp=dir.clone();
+        var perp=poseTmpD.copy(dir);
         perp.x-=pl.nx*along;perp.z-=pl.nz*along;
         if(perp.lengthSq()<0.01){
           /* arm aimed straight at the wall: escape forward/up */
@@ -10563,14 +11068,14 @@ function projectPosePoint(p,m,mInv,margin,keepRadius){
         moved=true;
       }
       if(!moved)break;
-      p.copy(centreP.clone().addScaledVector(dir,keepRadius)
-        .applyMatrix4(mInv));
+      p.copy(poseTmpE.copy(centreP)
+        .addScaledVector(dir,keepRadius).applyMatrix4(mInv));
       changed=true;
     }
     return changed;
   }
   for(var pass2=0;pass2<2;pass2++){
-    var pP2=p.clone().applyMatrix4(m),moved2=false;
+    var pP2=poseTmpB.copy(p).applyMatrix4(m),moved2=false;
     for(var i2=0;i2<wallPlanes.length;i2++){
       var pl2=wallPlanes[i2];
       if(pP2.y<pl2.y0-0.08||pP2.y>pl2.y1+0.08)continue;
@@ -10602,7 +11107,7 @@ function adjustBladeDirPlayer(dirP,handP){
       var comp=clamp((pl.d-0.10-handProj)/L,-1,1);
       var along=dirP.x*pl.nx+dirP.z*pl.nz;
       if(along<=comp)continue;
-      var perp=dirP.clone();
+      var perp=poseTmpD.copy(dirP);
       perp.x-=pl.nx*along;perp.z-=pl.nz*along;
       if(perp.lengthSq()<0.0064){
         /* blade aimed straight at the wall: escape forward along
@@ -10662,49 +11167,56 @@ function clampBladeHeightPlayer(dirP,handP){
   dirP.y=wantY;dirP.normalize();
   return true;
 }
+var slideTmpA=new THREE.Vector3(),slideTmpB=new THREE.Vector3(),
+    slideTmpC=new THREE.Vector3();
 function clampSlidePose(pose,m,mInv){
-  var handP=pose.r.clone().applyMatrix4(m);
+  var handP=slideTmpA.copy(pose.r).applyMatrix4(m);
   var dy=0;
   if(handP.y>0.92)dy=0.92-handP.y;
   else if(handP.y<0.30)dy=0.30-handP.y;
   if(dy!==0){
-    var dT=new THREE.Vector3(0,dy>0?1:-1,0)
+    var dT=slideTmpC.set(0,dy>0?1:-1,0)
       .transformDirection(mInv).multiplyScalar(Math.abs(dy));
     pose.r.add(dT);handP.y+=dy;
   }
-  var dirP=pose.blade.clone().transformDirection(m);
+  var dirP=slideTmpB.copy(pose.blade).transformDirection(m);
   if(clampBladeHeightPlayer(dirP,handP))
     pose.blade.copy(dirP.transformDirection(mInv));
 }
 function clampSlidePoint(p,m,mInv,capY){
-  var pP=p.clone().applyMatrix4(m);
+  var pP=slideTmpA.copy(p).applyMatrix4(m);
   if(pP.y<=capY)return;
-  var dT=new THREE.Vector3(0,-1,0).transformDirection(mInv)
+  var dT=slideTmpC.set(0,-1,0).transformDirection(mInv)
     .multiplyScalar(pP.y-capY);
   p.add(dT);
 }
+var elbowTmpA=new THREE.Vector3(),elbowTmpB=new THREE.Vector3(),
+    elbowTmpC=new THREE.Vector3();
 function elbowPointFor(side,target,pole){
   var L1=0.4,L2=0.38,sx=side*0.32,sy=0.56;
-  var dir=target.clone().sub(new THREE.Vector3(sx,sy,0));
+  var dir=elbowTmpA.copy(target)
+    .sub(elbowTmpC.set(sx,sy,0));
   var dist=clamp(dir.length(),0.16,0.778);
   dir.normalize();
   var a=(L1*L1-L2*L2+dist*dist)/(2*dist);
   var h=Math.sqrt(Math.max(L1*L1-a*a,0.0001));
-  var perp=pole.clone().addScaledVector(dir,-pole.dot(dir));
+  var perp=elbowTmpB.copy(pole).addScaledVector(dir,-pole.dot(dir));
   if(perp.lengthSq()<0.0001)
     perp.set(side,-0.5,0.5).addScaledVector(dir,
       -(side*dir.x-0.5*dir.y+0.5*dir.z));
   perp.normalize();
-  return new THREE.Vector3(sx,sy,0).addScaledVector(dir,a)
+  return elbowTmpC.set(sx,sy,0).addScaledVector(dir,a)
     .addScaledVector(perp,h);
 }
 /* constrain a whole pose (right hand, blade, both elbows) against
    the wall planes. `m` maps torso space to character space. */
+var conTmpA=new THREE.Vector3(),conTmpB=new THREE.Vector3(),
+    conTmpC=new THREE.Vector3();
 function constrainPoseToWalls(pose,m,mInv){
   if(!wallPlanes.length)return false;
   var changed=projectPosePoint(pose.r,m,mInv,0.13,pose.keepRightRadius);
-  var handP=pose.r.clone().applyMatrix4(m);
-  var dirP=pose.blade.clone().transformDirection(m);
+  var handP=conTmpA.copy(pose.r).applyMatrix4(m);
+  var dirP=conTmpB.copy(pose.blade).transformDirection(m);
   if(adjustBladeDirPlayer(dirP,handP)){
     pose.blade.copy(dirP.transformDirection(mInv));
     changed=true;
@@ -10721,7 +11233,7 @@ function constrainPoseToWalls(pose,m,mInv){
         if(excess>worst){worst=excess;worstPlane=pl;}
       }
       if(!worstPlane)break;
-      var nT=new THREE.Vector3(worstPlane.nx,0,worstPlane.nz)
+      var nT=conTmpC.set(worstPlane.nx,0,worstPlane.nz)
         .transformDirection(mInv);
       cfg[2].addScaledVector(nT,-worst*3.5);
       /* a nearly straight arm's elbow barely moves with the pole;
@@ -11496,8 +12008,9 @@ function poseCharacter(dt){
   }
   /* blob shadow on the surface below */
   var bestTop=-999;
-  for(var j=0;j<colliders.length;j++){
-    var c=colliders[j];
+  var blobCols=nearbyColliders(P.pos.x,P.pos.z,0.6);
+  for(var j=0;j<blobCols.length;j++){
+    var c=blobCols[j];
     if(c.disabled)continue;
     if(P.pos.x>c.min.x&&P.pos.x<c.max.x&&P.pos.z>c.min.z&&P.pos.z<c.max.z&&
        c.max.y<=P.pos.y+0.12&&c.max.y>bestTop)bestTop=c.max.y;
@@ -11514,6 +12027,8 @@ function poseCharacter(dt){
 
 /* ================= Camera / marker / streaks ================= */
 var camTargetPos=new THREE.Vector3();
+var camTmpA=new THREE.Vector3(),camTmpB=new THREE.Vector3(),
+    camTmpC=new THREE.Vector3(),camTmpD=new THREE.Vector3();
 var SEG_AXES=['x','y','z'];
 function segmentHitsBox(a,b,col){
   var tmin=0,tmax=1;
@@ -11555,12 +12070,12 @@ function updateCamera(dt){
     /* gentler sway on the tutorial framing: the runner stands
        near the right edge on narrow screens and must stay in
        frame through the whole sway */
-    var camT=tut?new THREE.Vector3(-2.6+sway*0.5+0.6*port,6.2-0.8*port,46-3.5*port)
-                :ice?new THREE.Vector3(-4.2+sway*0.6+0.6*port,5.2-0.8*port,23-3*port)
-                :new THREE.Vector3(6.9+sway,3.7,5.2);
-    var lookT=tut?new THREE.Vector3(0.6,0.8-22.5*tilt,-4)
-                 :ice?new THREE.Vector3(1.4,1.2-16*tilt,-20)
-                 :new THREE.Vector3(-1.6,1.7-5.5*tilt,-9);
+    var camT=tut?camTmpA.set(-2.6+sway*0.5+0.6*port,6.2-0.8*port,46-3.5*port)
+                :ice?camTmpA.set(-4.2+sway*0.6+0.6*port,5.2-0.8*port,23-3*port)
+                :camTmpA.set(6.9+sway,3.7,5.2);
+    var lookT=tut?camTmpB.set(0.6,0.8-22.5*tilt,-4)
+                 :ice?camTmpB.set(1.4,1.2-16*tilt,-20)
+                 :camTmpB.set(-1.6,1.7-5.5*tilt,-9);
     var k=1-Math.exp(-dt*2.2);
     camPos.lerp(camT,k);
     menuLook.lerp(lookT,k);
@@ -11573,19 +12088,19 @@ function updateCamera(dt){
   if(state==='finished'){
     menuTime+=dt;
     var a=menuTime*0.25+0.7;
-    camPos.lerp(new THREE.Vector3(P.pos.x+Math.sin(a)*5.6,P.pos.y+2.8,
+    camPos.lerp(camTmpA.set(P.pos.x+Math.sin(a)*5.6,P.pos.y+2.8,
       P.pos.z+Math.cos(a)*5.6),1-Math.exp(-dt*2.4));
     camera.position.copy(camPos);
     camera.lookAt(P.pos.x,P.pos.y+1.5,P.pos.z);
     setFov(62,dt);
     return;
   }
-  var look=new THREE.Vector3(P.pos.x,P.pos.y+1.62,P.pos.z);
+  var look=camTmpA.set(P.pos.x,P.pos.y+1.62,P.pos.z);
   /* locked: fixed relative distance/height directly behind the back,
      character centred in frame; free: player-chosen distance */
   var dist=camLock?7.9:camDist; /* stays clear of the checkpoint rings */
   var pitch=clamp(camPitch,PITCH_MIN,PITCH_MAX);
-  var off=new THREE.Vector3(
+  var off=camTmpB.set(
     -Math.sin(camYaw)*Math.cos(pitch),
     Math.sin(pitch),
     Math.cos(camYaw)*Math.cos(pitch)).multiplyScalar(dist);
@@ -11595,8 +12110,13 @@ function updateCamera(dt){
   if(camLock)camTargetPos.y=Math.max(camTargetPos.y,P.pos.y+0.35);
   /* pull camera in when geometry blocks the view */
   var bestT=1;
-  for(var i=0;i<colliders.length;i++){
-    var c=colliders[i];
+  var camCols=collidersInRect(
+    Math.min(look.x,camTargetPos.x)-0.3,
+    Math.min(look.z,camTargetPos.z)-0.3,
+    Math.max(look.x,camTargetPos.x)+0.3,
+    Math.max(look.z,camTargetPos.z)+0.3);
+  for(var i=0;i<camCols.length;i++){
+    var c=camCols[i];
     if(c.disabled)continue;
     var t=segmentHitsBox(look,camTargetPos,c);
     if(t>0.02&&t<bestT)bestT=t;
@@ -11607,18 +12127,22 @@ function updateCamera(dt){
   /* near-rigid behind the back while locked (only a whisper of
      smoothing), so turning never trails into a side view */
   camPos.lerp(camTargetPos,1-Math.exp(-dt*(camLock?20:15)));
-  /* smoothing must not lag the camera back inside a wall */
-  if(currentLevel==='ice')iceCameraClamp(look,camPos);
+  /* smoothing must not lag the camera back inside a wall:
+     endpoint check only (full clamp already ran on the
+     target above) */
+  if(currentLevel==='ice'&&
+     iceCamPenetrates(camPos.x,camPos.y,camPos.z))
+    iceCameraClamp(look,camPos);
   camera.position.copy(camPos);
   if(shake>0.01&&!reducedMotion){
     var shakeAmt=shake*(camLock?0.05:0.16); /* locked view stays steady */
     camera.position.x+=rand(-1,1)*shakeAmt;
     camera.position.y+=rand(-1,1)*shakeAmt;
   }
-  var fwd=new THREE.Vector3(Math.sin(camYaw),0,-Math.cos(camYaw));
+  var fwd=camTmpC.set(Math.sin(camYaw),0,-Math.cos(camYaw));
   /* aim slightly over the character toward the route ahead,
      still centred on the back — no side offset */
-  var aim=look.clone().addScaledVector(fwd,camLock?2.4:1.7);
+  var aim=camTmpD.copy(look).addScaledVector(fwd,camLock?2.4:1.7);
   if(camLock)aim.y+=0.4+Math.max(0,-pitch)*3.4; /* mouse up: aim rises, sky in frame */
   camera.lookAt(aim);
   var hs=horizSpeed();
@@ -11644,23 +12168,39 @@ function setFov(target,dt,rate){
     camera.fov=fovCur;camera.updateProjectionMatrix();
   }
 }
-var projVec=new THREE.Vector3();
+var projVec=new THREE.Vector3(),markerTarget=new THREE.Vector3();
+var markerShown=null,markerLastX=-999,markerLastY=-999,
+    markerLastDist=-1;
 function updateMarker(){
-  if(state!=='playing'){el.marker.style.display='none';return;}
+  if(state!=='playing'){
+    if(markerShown!==false){
+      markerShown=false;el.marker.style.display='none';}
+    return;
+  }
   var next=checkpoints[targetCp];
-  var target=next?next.pos.clone().setY(next.pos.y+3.1)
-                 :finishPos.clone().setY(finishPos.y+4.4);
-  var dist=P.pos.distanceTo(target);
-  projVec.copy(target).project(camera);
+  if(next)markerTarget.set(next.pos.x,next.pos.y+3.1,next.pos.z);
+  else markerTarget.set(finishPos.x,finishPos.y+4.4,finishPos.z);
+  var dist=P.pos.distanceTo(markerTarget);
+  projVec.copy(markerTarget).project(camera);
   var behind=projVec.z>1;
   var x=(projVec.x*0.5+0.5)*window.innerWidth;
   var y=(-projVec.y*0.5+0.5)*window.innerHeight;
   if(behind){x=window.innerWidth-x;y=window.innerHeight-130;}
   x=clamp(x,40,window.innerWidth-40);
   y=clamp(y,84,window.innerHeight-150);
-  el.marker.style.display='block';
-  el.marker.style.transform='translate('+(x)+'px,'+(y)+'px) translate(-50%,-100%)';
-  el.markerDist.textContent=Math.round(dist)+'m';
+  if(markerShown!==true){
+    markerShown=true;el.marker.style.display='block';}
+  /* write the transform only when it moves a visible amount */
+  if(Math.abs(x-markerLastX)>0.5||Math.abs(y-markerLastY)>0.5){
+    markerLastX=x;markerLastY=y;
+    el.marker.style.transform='translate('+x+'px,'+y+
+      'px) translate(-50%,-100%)';
+  }
+  var distTxt=Math.round(dist);
+  if(distTxt!==markerLastDist){
+    markerLastDist=distTxt;
+    el.markerDist.textContent=distTxt+'m';
+  }
 }
 function updateStreaks(dt){
   var hs=horizSpeed();
@@ -11669,11 +12209,15 @@ function updateStreaks(dt){
   norm=norm*norm*(3-2*norm);
   var streakOn=state==='playing'||state==='transition';
   streakMat.opacity=(streakOn?norm*0.85:0)*(reducedMotion?0.25:1);
-  el.speedfx.style.opacity=streakOn?String(norm*0.9):'0';
+  var fxOpacity=streakOn?Math.round(norm*90)/100:0;
+  if(fxOpacity!==updateStreaks.lastFx){
+    updateStreaks.lastFx=fxOpacity;
+    el.speedfx.style.opacity=String(fxOpacity);
+  }
   if(streakMat.opacity<0.01)return;
-  var fwd=new THREE.Vector3();camera.getWorldDirection(fwd);
-  var right=new THREE.Vector3().setFromMatrixColumn(camera.matrix,0);
-  var up=new THREE.Vector3().setFromMatrixColumn(camera.matrix,1);
+  var fwd=tmpV1;camera.getWorldDirection(fwd);
+  var right=tmpV2.setFromMatrixColumn(camera.matrix,0);
+  var up=tmpV3.setFromMatrixColumn(camera.matrix,1);
   var tanHalf=Math.tan(camera.fov*Math.PI/360);
   for(var i=0;i<SMAX;i++){
     var st=streaks[i];
@@ -11742,8 +12286,14 @@ window.addEventListener('keydown',function(e){
   }
   if(e.code==='KeyR'&&state==='playing'&&!dead){
     el.fade.style.opacity='1';
-    /* R returns to the checkpoint for free: no heart lost */
-    setTimeout(function(){respawnAt(currentCp,false,'manual');},140);
+    /* R returns to the checkpoint for free: no heart lost.
+       The delayed respawn only fires if the run is still live
+       when it lands -- finishing, failing, pausing or dying
+       inside the 140ms must not be overridden by a teleport
+       behind the window that just opened */
+    setTimeout(function(){
+      if(state==='playing'&&!dead)respawnAt(currentCp,false,'manual');
+    },140);
   }
   if(e.code==='KeyM')toggleMute();
   if(e.code==='Enter'){
@@ -12018,13 +12568,27 @@ $('camLockChip').addEventListener('click',function(){
 });
 
 /* ================= Main loop ================= */
-var lastTime=performance.now();
+var lastTime=performance.now(),frameCount=0;
 function animate(now){
   requestAnimationFrame(animate);
-  var rawDt=Math.max(0,Math.min(0.05,(now-lastTime)/1000));
+  var frameMs=now-lastTime;
+  var rawDt=Math.max(0,Math.min(0.05,frameMs/1000));
   lastTime=now;
   syncCursorClass();
-  if(state==='paused'){renderer.render(scene,camera);return;}
+  /* paused: no per-frame rendering at all -- the last frame
+     stays on the canvas under the pause card, and the
+     sliders / menu animation are DOM + audio, unaffected.
+     One redraw only if a resize cleared the canvas. */
+  if(state==='paused'){
+    if(pausedDirty){
+      pausedDirty=false;
+      renderer.shadowMap.needsUpdate=true;
+      renderer.render(scene,camera);
+    }
+    return;
+  }
+  if(state==='playing'||state==='transition')
+    updateDynamicResolution(frameMs,rawDt);
   /* kill slow-motion envelope in real time: a short deep dip
      (timeScale ~0.25 at full strength) recovering smoothly to 1
      over about half a second, so the close-up beat never drags
@@ -12076,10 +12640,17 @@ function animate(now){
   updateParticles(dt);
   updateStreaks(dt);
 
-  /* sun + shadows follow the player */
-  sunLight.position.set(P.pos.x-42,P.pos.y+52,P.pos.z-30);
-  sunLight.target.position.copy(P.pos);
+  /* sun + shadows follow the player, target quantised to a
+     0.25m grid so shadow edges stop swimming; the shadow
+     map itself re-renders every other frame (the blob
+     shadow carries contact grounding in between) */
+  var sunQX=Math.round(P.pos.x*4)/4,
+      sunQY=Math.round(P.pos.y*4)/4,
+      sunQZ=Math.round(P.pos.z*4)/4;
+  sunLight.position.set(sunQX-42,sunQY+52,sunQZ-30);
+  sunLight.target.position.set(sunQX,sunQY,sunQZ);
   sunLight.target.updateMatrixWorld();
+  if((frameCount++&1)===0)renderer.shadowMap.needsUpdate=true;
   rimLight.position.set(P.pos.x+30,P.pos.y+18,P.pos.z+55);
 
   /* audio levels */
@@ -12093,6 +12664,7 @@ function animate(now){
   AudioSys.setSaberHum(saberOn,saberOn?saberHumLoad:0);
 
   renderer.render(scene,camera);
+  pausedDirty=false;
 }
 activateLevel('tutorial'); /* menu opens on the tutorial, first */
 resetRun();
